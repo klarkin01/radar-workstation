@@ -16,7 +16,12 @@ LIVE / PAUSED / LOOP badge, with the status bar's age always measuring the live 
 recorded in its plan's §10. **Part D1, launch backfill, is done**: once the live volume
 has arrived, the loop is filled from the chunk bucket in about a minute rather than over
 40–60 minutes of watching ([ADR-0033](docs/adr/0033-launch-backfill.md)). Archive
-playback (D2–D4) is not started.
+playback (D2–D4) is not started. **Stage 6 is revised and built: surface observations.**
+With `obs.enabled = true`, station plots from METAR reports (fetched from the one AWC host,
+decoded by owned code, placed by a built-in station table the operator can extend) draw as
+layer 7, time-matched to the loop ([ADR-0035](docs/adr/0035-surface-observations.md),
+`design/surface-obs.md`). Placefiles are deferred to post-v1.0
+([ADR-0034](docs/adr/0034-placefiles-deferred.md)).
 `cargo run --release -- KDOX` opens a window and draws the radar over a map: it polls the
 live chunk stream, decodes and assembles volumes, **grids every in-scope product for
 every sweep and derives Echo Tops/VIL for every completed volume**, and draws the
@@ -26,9 +31,9 @@ marker, and declutter-selected city/site labels — all from a bundle baked into
 binary, no network, no runtime parser. Pan and zoom (drag / arrows / wheel) never lose
 spatial context; product (`1`–`7`) and sweep (`PageUp`/`PageDown`) switch as pure GPU
 state changes; the cursor reads out range/azimuth/beam-height/value; a status bar
-surfaces every pipeline event. It draws **no tiles, no placefiles** yet — tiles are
-deferred past v1.0 ([ADR-0027](docs/adr/0027-tile-image-decoding.md)) and placefiles are
-Stage 6. `--headless` runs the terminal state-transition loop instead (for a server or
+surfaces every pipeline event. It draws **no tiles and no placefiles** — tiles are
+deferred past v1.0 ([ADR-0027](docs/adr/0027-tile-image-decoding.md)), and so are
+placefiles ([ADR-0034](docs/adr/0034-placefiles-deferred.md)). `--headless` runs the terminal state-transition loop instead (for a server or
 CI). Here is what exists and what doesn't:
 
 - **Implemented and tested:** the NEXRAD decoder (Message 31 parsing,
@@ -49,13 +54,16 @@ CI). Here is what exists and what doesn't:
   ([`stage-6a-part-a-stale-data.md`](docs/plans/stage-6a-part-a-stale-data.md)),
   volume history retention ([ADR-0030](docs/adr/0030-volume-history-retention.md)), the
   timeline over it ([ADR-0031](docs/adr/0031-timeline-semantics.md)), launch backfill
-  of that history ([ADR-0033](docs/adr/0033-launch-backfill.md)), the
+  of that history ([ADR-0033](docs/adr/0033-launch-backfill.md)), surface observations
+  — METAR decoder, station table, poll task and station plots
+  ([ADR-0035](docs/adr/0035-surface-observations.md)) — the
   tokio runtime/task-supervision skeleton, the bundled WSR-88D site list, and
   configuration persistence ([ADR-0019](docs/adr/0019-config-format.md)) — all in
   `crates/radar-workstation`.
 - **Design-only, not yet code:** archive playback (Stage 6a Part D2–D4), map
   imagery tiles (deferred post-v1.0, [ADR-0027](docs/adr/0027-tile-image-decoding.md)),
-  placefiles (Stage 6), runtime site change (Stage 7).
+  placefiles (deferred post-v1.0, [ADR-0034](docs/adr/0034-placefiles-deferred.md)),
+  runtime site change (Stage 7).
 
 History retention is bounded by two config keys, `history.frames` (default 12) and
 `history.budget_mb` (default 320). Retained volumes cost 28–40 MB each, so the default

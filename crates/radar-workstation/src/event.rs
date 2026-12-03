@@ -20,6 +20,8 @@ use crate::ingest::volume_seq::VolumeSeq;
 pub enum TaskKind {
     IngestPipeline,
     Backfill,
+    /// The surface-observation poll task (ADR-0035).
+    Obs,
 }
 
 impl std::fmt::Display for TaskKind {
@@ -27,6 +29,7 @@ impl std::fmt::Display for TaskKind {
         match self {
             Self::IngestPipeline => write!(f, "ingest pipeline"),
             Self::Backfill => write!(f, "backfill"),
+            Self::Obs => write!(f, "surface obs"),
         }
     }
 }
@@ -125,6 +128,30 @@ pub enum Event {
     /// skipped rather than treated as an error, so a future bundle can add
     /// a layer without a version bump breaking an older binary.
     OverlayLayerUnknownKind { kind: u32 },
+
+    // --- surface observations (design/surface-obs.md §6.3, ADR-0035) ---
+    /// One poll failed: transport error, HTTP status, or a body over the cap.
+    /// The last good reports stay displayed (FR-SO-5).
+    ObsFetchFailed { reason: String },
+    /// A batch still came back at AWC's 400-entry cap after the halving
+    /// retry: some reports in it may be missing (D-6).
+    ObsResponseAtCap { batch_len: usize },
+    /// Lines a poll could not decode at all (D-7's minimum). Reported once
+    /// per changed count, not every poll.
+    ObsReportsUndecodable { count: usize, sample: String },
+    /// The operator's station file exists but could not be read; the
+    /// built-in table is used.
+    StationFileUnreadable { path: String, reason: String },
+    /// Lines of the operator's station file were rejected (D-5 step 4).
+    StationFileLinesRejected { path: String, count: usize, first: Vec<(usize, &'static str)> },
+    /// The operator's station file passed a D-14 bound (4 MB or 50,000
+    /// stations); parsing stopped and the partial result was kept.
+    StationFileBounded { path: String },
+    /// The merged station table has no station within range of the site;
+    /// the obs task does not fetch.
+    StationTableEmpty,
+    /// More than 2,000 stations were in range; the furthest were dropped.
+    ObsStationsDropped { dropped: usize },
 }
 
 impl std::fmt::Display for Event {
@@ -225,6 +252,33 @@ impl std::fmt::Display for Event {
             }
             Self::OverlayLayerUnknownKind { kind } => {
                 write!(f, "overlay bundle layer kind {kind} is not recognized by this build, skipping")
+            }
+            Self::ObsFetchFailed { reason } => write!(f, "surface obs fetch failed: {reason}"),
+            Self::ObsResponseAtCap { batch_len } => write!(
+                f,
+                "surface obs: a {batch_len}-station request still hit the 400-report cap after halving; \
+                 some reports may be missing"
+            ),
+            Self::ObsReportsUndecodable { count, sample } => {
+                write!(f, "surface obs: {count} report line(s) undecodable, e.g. {sample:?}")
+            }
+            Self::StationFileUnreadable { path, reason } => {
+                write!(f, "station file {path} unreadable: {reason}, using the built-in table")
+            }
+            Self::StationFileLinesRejected { path, count, first } => {
+                write!(f, "station file {path}: {count} line(s) rejected")?;
+                for (line, reason) in first {
+                    write!(f, "; line {line}: {reason}")?;
+                }
+                Ok(())
+            }
+            Self::StationFileBounded { path } => write!(
+                f,
+                "station file {path} exceeds 4 MB or 50,000 stations; the part before the limit is used"
+            ),
+            Self::StationTableEmpty => write!(f, "surface obs: no station in the table within 460 km of the site"),
+            Self::ObsStationsDropped { dropped } => {
+                write!(f, "surface obs: more than 2,000 stations in range; the {dropped} furthest were dropped")
             }
         }
     }

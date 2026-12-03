@@ -71,6 +71,25 @@ pub const TIMELINE_LOOP_FRAMES_DEFAULT: usize = 12;
 pub const TIMELINE_FRAME_MS_DEFAULT: u64 = 250;
 pub const TIMELINE_DWELL_MS_DEFAULT: u64 = 1500;
 
+/// Surface observations (design/surface-obs.md §5.1, ADR-0035).
+/// `obs.enabled` is read-only and alone decides whether the obs task — and
+/// its one connection to `aviationweather.gov` — exists (D-3, BC-1); it
+/// defaults to `false`. `obs.temperature_unit` is read-only and only
+/// formats text. `view.obs` (the `O` key) toggles display and is written
+/// back like `view.highways`.
+pub const OBS_ENABLED_KEY: &str = "obs.enabled";
+pub const OBS_TEMPERATURE_UNIT_KEY: &str = "obs.temperature_unit";
+pub const VIEW_OBS_KEY: &str = "view.obs";
+
+/// `obs.temperature_unit`: the station plot's temperature and dewpoint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TemperatureUnit {
+    /// The US operating convention, and the default.
+    #[default]
+    Fahrenheit,
+    Celsius,
+}
+
 /// Window-geometry clamp bounds (S4-W7 §10). Out-of-range values fall back
 /// to the built-in default and report `ConfigValueInvalid` rather than
 /// being silently clamped — a saved geometry that doesn't fit the current
@@ -111,6 +130,12 @@ pub struct Config {
     pub timeline_loop_frames: Option<usize>,
     pub timeline_frame_ms: Option<u64>,
     pub timeline_dwell_ms: Option<u64>,
+    /// `None` when the file carried no valid `obs.enabled` — `main` treats
+    /// that as `false`: no observation connection unless asked for (D-3).
+    pub obs_enabled: Option<bool>,
+    pub obs_temperature_unit: Option<TemperatureUnit>,
+    /// `None` → the render loop's default (`true`).
+    pub show_obs: Option<bool>,
 }
 
 impl Default for Config {
@@ -129,6 +154,9 @@ impl Default for Config {
             timeline_loop_frames: None,
             timeline_frame_ms: None,
             timeline_dwell_ms: None,
+            obs_enabled: None,
+            obs_temperature_unit: None,
+            show_obs: None,
         }
     }
 }
@@ -212,6 +240,13 @@ fn apply_key(config: &mut Config, key: &str, value: String, events: &mut Vec<Eve
         TIMELINE_DWELL_MS_KEY => {
             config.timeline_dwell_ms = parse_in_range(key, &value, TIMELINE_DWELL_MS_RANGE, events);
         }
+        OBS_ENABLED_KEY => config.obs_enabled = parse_bool(key, &value, events),
+        VIEW_OBS_KEY => config.show_obs = parse_bool(key, &value, events),
+        OBS_TEMPERATURE_UNIT_KEY => match value.to_ascii_uppercase().as_str() {
+            "F" => config.obs_temperature_unit = Some(TemperatureUnit::Fahrenheit),
+            "C" => config.obs_temperature_unit = Some(TemperatureUnit::Celsius),
+            _ => events.push(Event::ConfigValueInvalid { key: key.to_string(), value }),
+        },
         // Unrecognized but syntactically valid keys are ignored, not
         // reported: they may be a newer version's setting this binary
         // doesn't know about yet (NFR-P-1's multi-instance, multi-version
@@ -541,6 +576,31 @@ mod tests {
             (config.timeline_loop_frames, config.timeline_frame_ms, config.timeline_dwell_ms),
             (None, None, None)
         );
+    }
+
+    #[test]
+    fn obs_keys_load_when_valid_and_default_to_off() {
+        let path = temp_config_path("obs-keys");
+        std::fs::write(&path, "site = KDOX\n").unwrap();
+        let (config, _) = load(&path);
+        assert_eq!((config.obs_enabled, config.obs_temperature_unit, config.show_obs), (None, None, None));
+
+        std::fs::write(&path, "obs.enabled = true\nobs.temperature_unit = c\nview.obs = FALSE\n").unwrap();
+        let (config, events) = load(&path);
+        assert!(events.is_empty(), "{events:?}");
+        assert_eq!(config.obs_enabled, Some(true));
+        assert_eq!(config.obs_temperature_unit, Some(TemperatureUnit::Celsius));
+        assert_eq!(config.show_obs, Some(false));
+    }
+
+    #[test]
+    fn invalid_obs_values_fall_back_and_are_reported() {
+        let path = temp_config_path("obs-keys-invalid");
+        std::fs::write(&path, "obs.enabled = yes\nobs.temperature_unit = K\nview.obs = 1\n").unwrap();
+        let (config, events) = load(&path);
+        assert_eq!((config.obs_enabled, config.obs_temperature_unit, config.show_obs), (None, None, None));
+        assert_eq!(events.len(), 3);
+        assert!(events.iter().all(|e| matches!(e, Event::ConfigValueInvalid { .. })));
     }
 
     #[test]

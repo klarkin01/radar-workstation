@@ -41,3 +41,16 @@ pub struct ClientConfig {
     pub timeouts: Timeouts,
     pub limits: Limits,
 }
+
+impl ClientConfig {
+    /// The METAR fetch (design/surface-obs.md D-2, ADR-0035): a 2 MB body cap
+    /// — a 400-report response measured at tens of kB, so roughly 40x
+    /// headroom — and a 15 s body timeout. Connect, TLS and header timeouts
+    /// are the defaults.
+    pub fn obs() -> Self {
+        Self {
+            timeouts: Timeouts { body: Duration::from_secs(15), ..Timeouts::default() },
+            limits: Limits { max_body_bytes: 2 * 1024 * 1024, ..Limits::default() },
+        }
+    }
+}

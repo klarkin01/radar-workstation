@@ -1,0 +1,15 @@
+{
+ "corpus.txt": {
+  "source": "https://aviationweather.gov/api/data/metar (format=raw)",
+  "retrieved": "2026-11-28",
+  "licence": "NOAA/NWS data, public domain (https://www.weather.gov/disclaimer)",
+  "selection": "up to 3 lines per D-7 pattern from the Phase 0 scan's responses (7 sites + 14 international stations + 20 stations x 30 days), then 250 seeded-random lines (seed 20261128)",
+  "lines": 330,
+  "sha256": "1e58888412a48500b059690f8166fc6cdbe3beba7fdd107be5ab881ba034da2e"
+ },
+ "synthetic.txt": {
+  "source": "hand-written: NIL and P6SM appear in no fetched report but are D-7 rows",
+  "lines": 2,
+  "sha256": "6c499c4dc15eba47c64c0d2b2083378061092afda2dd5c41bcaa91aad7f45fae"
+ }
+}

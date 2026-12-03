@@ -4,6 +4,7 @@ pub mod compute;
 pub mod config;
 pub mod event;
 pub mod ingest;
+pub mod obs;
 pub mod overlay;
 pub mod paths;
 pub mod pipeline;

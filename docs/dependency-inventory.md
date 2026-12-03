@@ -18,6 +18,14 @@ so the ADR trail stays navigable.
 > appended 2026-07-31, after that remediation, and are the only content here written
 > against the post-remediation tree.
 
+> **Recorded 2026-11-27 — surface observations (ADR-0035): no dependency change.**
+> Checked, not assumed: `Cargo.lock` and every `Cargo.toml` are unchanged by
+> `design/surface-obs.md`. The METAR decoder, station parser and store are first-party;
+> the AWC client is a second wrapper over `http-ingest`'s existing engine; plain-text
+> METAR needs no JSON, gzip or image crate. The station-table generator
+> (`utility/obs-stations/generate.py`) uses only the Python standard library and is never
+> part of the build.
+
 ---
 
 ## 1. Executive summary

@@ -26,6 +26,7 @@ pub mod adapter;
 pub mod gpu;
 pub mod input;
 pub mod labels;
+pub mod obs;
 #[cfg(test)]
 mod offscreen;
 pub mod overlay;
@@ -52,6 +53,7 @@ use radar_workstation::assembly::VolumeId;
 use radar_workstation::compute::cut::CutKey;
 use radar_workstation::compute::palette::{self, Palette};
 use radar_workstation::compute::{DisplayProduct, SweepGrid};
+use radar_workstation::config::TemperatureUnit;
 use radar_workstation::event::Event;
 use radar_workstation::sites::Site;
 use radar_workstation::state::AppState;
@@ -61,6 +63,7 @@ use self::input::Action;
 
 pub use self::gpu::RenderError;
 use self::labels::PlacedLabel;
+use self::obs::CurrentPlot;
 use self::overlay::OverlayRenderer;
 use self::radar::{GridKey, RadarRenderer, Selection};
 use self::reference::ReferenceRenderer;
@@ -118,6 +121,8 @@ pub struct PersistedView {
     pub product: DisplayProduct,
     pub show_highways: bool,
     pub show_reference: bool,
+    /// `view.obs`, changed by `O` (design/surface-obs.md D-3).
+    pub show_obs: bool,
     /// `timeline.loop_frames`, changed by `,` / `.` (D-13).
     pub loop_frames: usize,
 }
@@ -128,6 +133,11 @@ pub struct InitialView {
     pub product: DisplayProduct,
     pub show_highways: bool,
     pub show_reference: bool,
+    pub show_obs: bool,
+    /// `obs.enabled`: whether the obs task runs (D-3). `O` with this off
+    /// shows a hint instead of toggling.
+    pub obs_enabled: bool,
+    pub temperature_unit: TemperatureUnit,
     /// Always `Live` (D-7); carries the loop length and pacing preferences.
     pub timeline: Timeline,
 }
@@ -155,6 +165,7 @@ pub fn run(
     let mut view = ViewState::initial((initial_size.0 as f32, initial_size.1 as f32), initial.product, initial.timeline);
     view.show_highways = initial.show_highways;
     view.show_reference = initial.show_reference;
+    view.show_obs = initial.show_obs;
 
     let mut app = App {
         state,
@@ -186,6 +197,10 @@ pub fn run(
         fatal_error: None,
         placed_labels: Vec::new(),
         labels_cache_key: None,
+        plots: Vec::new(),
+        obs_enabled: initial.obs_enabled,
+        temperature_unit: initial.temperature_unit,
+        obs_hint_until: None,
     };
 
     let loop_result = event_loop.run_app(&mut app);
@@ -228,6 +243,7 @@ pub fn run(
         product: app.view.product,
         show_highways: app.view.show_highways,
         show_reference: app.view.show_reference,
+        show_obs: app.view.show_obs,
         loop_frames: app.view.timeline.loop_frames,
     })
 }
@@ -288,17 +304,64 @@ struct App {
     /// names, §9). Recomputed only when `labels_cache_key` changes (§9.2).
     placed_labels: Vec<PlacedLabel>,
     labels_cache_key: Option<LabelsCacheKey>,
+    /// The reports current at the displayed time (design/surface-obs.md
+    /// D-8), recomputed with the label pass; `LabelKey::Station(i)` indexes it.
+    plots: Vec<CurrentPlot>,
+    obs_enabled: bool,
+    temperature_unit: TemperatureUnit,
+    /// D-3's hint is shown until this instant after `O` with obs disabled.
+    obs_hint_until: Option<Instant>,
 }
 
+/// How long D-3's "surface obs off" hint stays in the status bar.
+const OBS_HINT_FOR: Duration = Duration::from_secs(6);
+
 /// Exact-bits memoisation key for the label declutter pass (§9.2):
-/// `(center_m, m_per_px, viewport, avail)`. Compared by `f64`/`f32::to_bits`
-/// rather than a tolerance, so the cache can never be subtly stale.
+/// `(center_m, m_per_px, viewport, avail)`, plus what changes the station
+/// plots (design/surface-obs.md D-10): the obs revision, the display
+/// toggle and the time the plots are matched to. Compared by
+/// `f64`/`f32::to_bits` rather than a tolerance, so the cache can never be
+/// subtly stale. A frame without pan, zoom, new data or a new minute costs
+/// nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct LabelsCacheKey {
     center_m: (u64, u64),
     m_per_px: u64,
     viewport: (u32, u32),
     avail: [u32; 4],
+    obs_revision: u64,
+    show_obs: bool,
+    /// [`obs_time`]'s `t`: wall-clock minute when live (a report ages out of
+    /// the 90-minute window on a minute boundary), the volume time otherwise.
+    obs_t: i64,
+}
+
+/// The time station plots are matched to (D-8, FR-SO-4), from the frame's
+/// one timeline resolution — `timeline::time_context`'s first caller.
+/// Live is the wall clock, truncated to the minute.
+fn obs_time(resolved: &Resolved, now_unix: i64) -> i64 {
+    match timeline::time_context(resolved) {
+        timeline::TimeContext::Live => now_unix - now_unix.rem_euclid(60),
+        timeline::TimeContext::At(t) => t,
+    }
+}
+
+/// The one declutter candidate list, in D-10's priority order: site labels,
+/// then station plots (already in table rank and distance order), then
+/// cities. With the obs layer hidden (or no plots) this is exactly the
+/// Stage 5 list.
+fn label_candidates(
+    sites: &[labels::LabelCandidate],
+    stations: &[radar_workstation::obs::PlacedStation],
+    plots: &[CurrentPlot],
+    cities: &[labels::LabelCandidate],
+) -> Vec<labels::LabelCandidate> {
+    let ((ox, oy), size) = obs::PLOT_BOX;
+    let plot_candidates = plots.iter().enumerate().filter_map(|(i, p)| {
+        let station = stations.get(p.station)?;
+        Some(labels::LabelCandidate::plot(station.world, i as u32, (ox, oy), size))
+    });
+    sites.iter().copied().chain(plot_candidates).chain(cities.iter().copied()).collect()
 }
 
 /// The late-failure guard's thresholds (§4.4).
@@ -331,6 +394,15 @@ impl App {
             Action::ResetView => self.view.reset_navigation(vp),
             Action::ToggleReference => self.view.show_reference = !self.view.show_reference,
             Action::ToggleHighways => self.view.show_highways = !self.view.show_highways,
+            Action::ToggleObs => {
+                if self.obs_enabled {
+                    self.view.show_obs = !self.view.show_obs;
+                } else {
+                    // D-3: a hint, never a fetch — the connection is the
+                    // config file's decision alone.
+                    self.obs_hint_until = Some(Instant::now() + OBS_HINT_FOR);
+                }
+            }
             Action::ToggleHelp => self.show_help = !self.show_help,
             Action::Quit => event_loop.exit(),
             Action::PlayPause => timeline::toggle_play(tl, r, Instant::now()),
@@ -384,16 +456,22 @@ impl App {
         const STATUS_BAR_HEIGHT_PX: f32 = 28.0;
         const LEGEND_WIDTH_PX: f32 = 84.0;
         let avail = [0.0, 0.0, vp.0 - LEGEND_WIDTH_PX, vp.1 - STATUS_BAR_HEIGHT_PX];
+        let show_obs = view.show_obs && self.obs_enabled;
+        let obs_t = obs_time(&resolved, now_unix());
         let labels_cache_key = LabelsCacheKey {
             center_m: (view.center_m.0.to_bits(), view.center_m.1.to_bits()),
             m_per_px: view.m_per_px.to_bits(),
             viewport: (vp.0.to_bits(), vp.1.to_bits()),
             avail: [avail[0].to_bits(), avail[1].to_bits(), avail[2].to_bits(), avail[3].to_bits()],
+            obs_revision: snapshot.obs.revision,
+            show_obs,
+            obs_t,
         };
         if self.labels_cache_key != Some(labels_cache_key) {
-            let candidates: &[labels::LabelCandidate] =
-                self.overlay.as_ref().map(|o| o.label_candidates()).unwrap_or(&[]);
-            self.placed_labels = labels::select(candidates, &view, vp, avail);
+            self.plots = if show_obs { obs::current_plots(&snapshot.obs, obs_t) } else { Vec::new() };
+            let (sites, cities) = self.overlay.as_ref().map(|o| o.label_candidates()).unwrap_or((&[], &[]));
+            let candidates = label_candidates(sites, &snapshot.obs.stations, &self.plots, cities);
+            self.placed_labels = labels::select(&candidates, &view, vp, avail);
             self.labels_cache_key = Some(labels_cache_key);
         }
 
@@ -482,6 +560,10 @@ impl App {
             now_unix: now_unix(),
             viewport: vp,
             placed_labels: &self.placed_labels,
+            plots: &self.plots,
+            obs_enabled: self.obs_enabled,
+            temperature_unit: self.temperature_unit,
+            obs_hint: self.obs_hint_until.is_some_and(|t| Instant::now() < t),
         };
         let mut chrome_output = ui::ChromeOutput::default();
         let full_output = egui_ctx.run_ui(raw_input, |ui| chrome_output = ui::draw(ui, &chrome));
@@ -828,7 +910,8 @@ impl ApplicationHandler for App {
         // signalling path from the applier (§3.3, §5).
         let snapshot = self.state.snapshot();
         let age_text = self.chrome_age_text(&snapshot);
-        let revision_changed = self.last_drawn_revision != Some(snapshot.revision);
+        let revision_changed = self.last_drawn_revision != Some(snapshot.revision)
+            || self.labels_cache_key.is_some_and(|k| k.obs_revision != snapshot.obs.revision);
         let now = Instant::now();
         // While playing, the step is due: one redraw per frame step (D-11).
         let play_step_due = self.play_deadline.is_some_and(|d| d <= now);
@@ -905,6 +988,32 @@ mod tests {
         updates
     }
 
+    /// One of each kind of obs update, cycling.
+    fn obs_update(n: usize) -> radar_workstation::obs::ObsUpdate {
+        use radar_workstation::obs::{ObsUpdate, PlacedStation, StationId};
+        let station = PlacedStation {
+            id: StationId::parse("KDOV").unwrap(),
+            name: "DOVER".into(),
+            rank: 1,
+            world: [20_000.0, -30_000.0],
+            range_m: 36_000.0,
+            north_rad: 0.0,
+        };
+        match n % 4 {
+            0 => ObsUpdate::Stations { stations: vec![station].into(), info: Default::default() },
+            1 => ObsUpdate::Reports {
+                reports: vec![radar_workstation::obs::metar::decode("METAR KDOV 280055Z 23011KT CLR", 1_795_829_400).unwrap()],
+                undecodable: 0,
+                undecodable_sample: None,
+                skipped_tokens: 0,
+                evict_before_unix: 0,
+                at: Instant::now(),
+            },
+            2 => ObsUpdate::Failed { reason: "HTTP error status: 503".into() },
+            _ => ObsUpdate::Unchanged { at: Instant::now() },
+        }
+    }
+
     /// FR-NI-4 / S4-g, ADR-0031 D-12: no sequence of state updates can move
     /// the view — in any timeline mode. The guarantee is structural
     /// (`timeline::resolve` takes `&Timeline`; nothing wires `ViewState` to
@@ -937,16 +1046,22 @@ mod tests {
             let before = view;
 
             let candidates = [
-                labels::LabelCandidate { world: [0.0, 0.0], rank: 0, text: "KDOX" },
-                labels::LabelCandidate { world: [40_000.0, 15_000.0], rank: 1, text: "Dover" },
+                labels::LabelCandidate::text([0.0, 0.0], "KDOX"),
+                labels::LabelCandidate::plot([20_000.0, -30_000.0], 0, (-44.0, -16.0), (76.0, 32.0)),
+                labels::LabelCandidate::text([40_000.0, 15_000.0], "Dover"),
             ];
             let avail = [0.0, 0.0, 1280.0, 780.0];
             let labels_before = labels::select(&candidates, &before, (1280.0, 800.0), avail);
 
-            for update in state_updates() {
+            // Radar updates interleaved with surface-observation updates
+            // (design/surface-obs.md §7.4): neither may move the view.
+            for (n, update) in state_updates().into_iter().enumerate() {
                 state.apply_event(update, Instant::now());
+                state.apply_obs(obs_update(n));
                 // What every redraw does with each new snapshot.
-                let _ = timeline::resolve(&view.timeline, view.product, view.cut, &state.snapshot());
+                let snapshot = state.snapshot();
+                let resolved = timeline::resolve(&view.timeline, view.product, view.cut, &snapshot);
+                let _ = super::obs::current_plots(&snapshot.obs, super::obs_time(&resolved, 1_795_829_400));
             }
 
             assert_eq!(view, before, "{mode:?}: no state update may perturb ViewState");

@@ -314,8 +314,8 @@ async fn run_backfill_attempt(
 
 /// Owns the running pipeline's task(s) and the means to stop them: the
 /// supervised ingest quartet, plus the launch backfill unit when it is on
-/// (ADR-0033). Later stages (placefile polling) add further independent
-/// tasks the same way.
+/// (ADR-0033), and the surface-observation task when it is on (ADR-0035,
+/// [`Pipeline::spawn_obs`]).
 pub struct Pipeline {
     tasks: Vec<JoinHandle<()>>,
     shutdown: watch::Sender<bool>,
@@ -381,6 +381,30 @@ impl Pipeline {
         }));
 
         Self { tasks, shutdown: shutdown_tx }
+    }
+
+    /// Adds the surface-observation poll task (ADR-0035) as its own
+    /// supervised unit (`TaskKind::Obs`), stopped by the same shutdown
+    /// signal as everything else. `main` calls this only on the windowed
+    /// path and only when `obs.enabled` is set (design/surface-obs.md D-3,
+    /// D-13): otherwise no `AwcClient` is ever built and no connection to
+    /// `aviationweather.gov` is ever opened. Each attempt gets a fresh
+    /// client and reloads the station table.
+    pub fn spawn_obs(&mut self, rt: &Handle, cfg: crate::obs::task::TaskConfig, state: Arc<AppState>) {
+        let shutdown = self.shutdown.subscribe();
+        self.tasks.push(rt.spawn(async move {
+            let factory_state = Arc::clone(&state);
+            let factory_shutdown = shutdown.clone();
+            supervise(TaskKind::Obs, &state, shutdown, move || {
+                crate::obs::task::run(
+                    http_ingest::AwcClient::new(),
+                    cfg.clone(),
+                    Arc::clone(&factory_state),
+                    factory_shutdown.clone(),
+                )
+            })
+            .await;
+        }));
     }
 
     /// Test seam (§4.5): skips `S3Poller` entirely, feeding chunks from

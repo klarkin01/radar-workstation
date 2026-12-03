@@ -113,10 +113,12 @@ pub struct OverlayRenderer {
     site_marker_vertex_count: u32,
     site_marker_uniform: wgpu::Buffer,
     site_marker_bind_group: wgpu::BindGroup,
-    /// Site ICAO labels (rank 0) followed by projected city labels (bake
-    /// rank order) — already in the priority order `labels::select`
-    /// requires (§3.7, §9.1).
-    label_candidates: Vec<LabelCandidate>,
+    /// Site ICAO labels, then projected city labels (bake rank order): the
+    /// two ends of `labels::select`'s priority order (§3.7, §9.1), kept
+    /// apart so station plots can go between them (design/surface-obs.md
+    /// D-10).
+    site_labels: Vec<LabelCandidate>,
+    city_labels: Vec<LabelCandidate>,
 }
 
 impl OverlayRenderer {
@@ -221,7 +223,7 @@ impl OverlayRenderer {
         // second projection pass at init costs nothing worth measuring.
         let arm_m = MARKER_ARM_KM * 1000.0;
         let mut marker_positions: Vec<[f32; 2]> = Vec::new();
-        let mut label_candidates: Vec<LabelCandidate> = Vec::new();
+        let mut site_labels: Vec<LabelCandidate> = Vec::new();
         for other in sites::all() {
             //if other.id == site.id {
             //    continue; // reference::ReferenceRenderer already draws this one
@@ -229,11 +231,10 @@ impl OverlayRenderer {
             let (x, y) = az_eq_project(site.lat, site.lon, other.lat, other.lon);
             let (x, y) = (x as f32, y as f32);
             marker_positions.extend_from_slice(&[[x - arm_m, y], [x + arm_m, y], [x, y - arm_m], [x, y + arm_m]]);
-            label_candidates.push(LabelCandidate { world: [x, y], rank: 0, text: other.id });
+            site_labels.push(LabelCandidate::text([x, y], other.id));
         }
-        for label in &projected.labels {
-            label_candidates.push(LabelCandidate { world: label.world, rank: label.rank, text: label.name });
-        }
+        let city_labels: Vec<LabelCandidate> =
+            projected.labels.iter().map(|label| LabelCandidate::text(label.world, label.name)).collect();
 
         let site_marker_vertex_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("site marker vertices"),
@@ -261,7 +262,8 @@ impl OverlayRenderer {
             site_marker_vertex_count: marker_positions.len() as u32,
             site_marker_uniform,
             site_marker_bind_group,
-            label_candidates,
+            site_labels,
+            city_labels,
         }
     }
 
@@ -298,10 +300,10 @@ impl OverlayRenderer {
         pass.draw(0..self.site_marker_vertex_count, 0..1);
     }
 
-    /// Site ICAO labels (rank 0) followed by city labels, in the priority
-    /// order `render::labels::select` requires (§3.7).
-    pub fn label_candidates(&self) -> &[LabelCandidate] {
-        &self.label_candidates
+    /// Site ICAO labels and city labels, each in priority order. The
+    /// caller concatenates sites, station plots, cities (D-10).
+    pub fn label_candidates(&self) -> (&[LabelCandidate], &[LabelCandidate]) {
+        (&self.site_labels, &self.city_labels)
     }
 
     /// Total GPU buffer bytes this renderer holds — the §16 measurement

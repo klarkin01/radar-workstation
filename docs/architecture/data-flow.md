@@ -48,8 +48,9 @@ External Sources
 > `AppState`, today. **Stage 4 (2026-08-28):** the render loop described below is
 > implemented (`crates/radar-workstation/src/render/`, ADR-0022/ADR-0023). It reads
 > `AppState` once per frame through `snapshot()`, holds no lock, and owns view state
-> (`render::ViewState`) outright — never writing back. Map and placefile layers are still
-> unbuilt (Stages 5–6); the tile layer is deferred out of v1.0 (ADR-0027).
+> (`render::ViewState`) outright — never writing back. The map layers landed in Stage 5;
+> surface observations (layer 7, ADR-0035) replace placefiles, which are deferred
+> (ADR-0034); the tile layer is deferred out of v1.0 (ADR-0027).
 
 ---
 
@@ -93,11 +94,17 @@ subsystem returns — it is recorded, not implemented.
   `catch_unwind` on `spawn_blocking` (ADR-0027 §2)
 - **Caching:** Tiles written to on-disk LRU cache on first fetch
 
-### Placefiles — Warnings, Storm Reports, Overlays
-- **Source:** User-configured URLs (NWS, third-party providers)
-- **Access:** Public HTTP/HTTPS endpoints
-- **Update cadence:** Per-placefile polling interval, typically 60–300 seconds
-- **Format:** GRLevelX placefile format
+### Surface Observations — METAR (ADR-0035)
+- **Source:** NOAA/NWS Aviation Weather Center, `https://aviationweather.gov/api/data/metar`
+  — one fixed host (`http_ingest::AWC_HOST`), contacted only when `obs.enabled = true`
+- **Access:** Public HTTPS, no credentials; `format=raw`; batches of 40 station ids
+- **Update cadence:** `hours=2` at launch, then `hours=1` every 5 minutes
+- **Format:** raw METAR/SPECI text, one report per line, decoded by `obs::metar`
+- **Positions:** the station table — built-in `obs/stations.txt` merged with the operator's
+  `$XDG_DATA_HOME/radar-workstation/stations.txt`, read once, never fetched
+
+### Placefiles — deferred post-v1.0 (ADR-0034)
+- **Source:** User-configured URLs (NWS, third-party providers); not in v1.0
 
 ---
 
@@ -229,14 +236,23 @@ which preserves ADR-0014's "no pool" decision literally. A tile failure produces
 missing tile and a status-bar line and nothing else: no shared connection state, no
 shared error values, and no shared task supervision with the radar path (ADR-0026).
 
-### Placefile Polling Task
+### Surface Observation Task (`obs::task`, ADR-0035)
+
+Spawned by `Pipeline::spawn_obs` only on the windowed path and only when
+`obs.enabled = true`; supervised as its own unit (`TaskKind::Obs`).
 
 ```
-1. For each configured placefile URL, spawn an independent polling subtask
-2. Fetch the placefile on the configured interval
-3. Parse the GRLevelX placefile format into internal representation
-4. Write parsed placefile data into shared application state
-5. Sleep for the polling interval and repeat
+1. On spawn_blocking: load the station table (built-in ⊕ operator file), place every
+   station within 460 km of the site (world position, local north). None in range → stop,
+   never fetch.
+2. AppState::apply_obs(Stations)
+3. For each batch of 40 ids, one after another on one AwcClient connection, 1 s apart:
+   GET /api/data/metar?ids=…&format=raw&hours=N. A response of ≥ 400 lines may be
+   truncated (AWC's cap is silent): halve the batch and fetch each half once.
+4. On spawn_blocking: obs::metar::decode every line
+5. AppState::apply_obs(Reports | Unchanged | Failed) — one short write lock on the obs
+   lock, never the radar lock
+6. Sleep 5 minutes (racing shutdown) and repeat with hours=1
 ```
 
 ---
@@ -375,9 +391,10 @@ whose VCP differs from the newest frame's. `StateSnapshot` keeps `sweeps`/`deriv
 refcount bump per frame — for Stage 6a Part C's timeline, the first consumer that reads
 it directly.
 
-The tile cache index and placefile data are Stage 5/6 concerns not yet designed in
-detail; ADR-0018 notes that adding them is expected to be additive to this structure,
-not a redesign of it. User settings and application status in the sense of "what the
+Surface observations are additive, as ADR-0018 expected: a second lock,
+`AppState::obs: RwLock<Arc<ObsState>>`, beside `radar`, written by the obs task through
+`apply_obs` and read as one `Arc` clone in `StateSnapshot::obs` (ADR-0035 §6). The tile
+cache is deferred out of v1.0 (ADR-0027). User settings and application status in the sense of "what the
 render loop currently has selected" are view state (above), not part of `RadarState`.
 
 ### Access Pattern
@@ -417,5 +434,6 @@ a few seconds of selection on a normal network connection.
 - Does not communicate with other running instances.
 - Does not make any network connection not explicitly initiated by polling logic
   (the live poller and, while it runs, launch backfill's second connection to the same
-  bucket, ADR-0033) or user-configured placefile URLs.
+  bucket, ADR-0033) or, when `obs.enabled = true`, the one surface-observation host
+  (ADR-0035).
 - Does not write to any location outside the application's designated cache directory.

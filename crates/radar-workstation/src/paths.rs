@@ -5,7 +5,8 @@
 //! value is cross-platform behavior this project does not need.
 
 use std::env;
-use std::path::PathBuf;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 
 const APP_DIR_NAME: &str = "radar-workstation";
 
@@ -29,6 +30,33 @@ pub fn cache_dir() -> Option<PathBuf> {
 /// (FR-CT-3) use this; no caller yet.
 pub fn data_dir() -> Option<PathBuf> {
     xdg_dir("XDG_DATA_HOME", ".local/share")
+}
+
+/// An optional operator file read as UTF-8 text, bounded at `max_bytes`:
+/// the one "user override" read that palettes (FR-CT-3) and the station
+/// table (design/surface-obs.md D-5) share.
+///
+/// - missing: `Ok(None)` — the common case, not an error, not reported;
+/// - readable: `Ok(Some((text, truncated)))`. Past `max_bytes` the text is
+///   cut at the last complete line inside the bound and `truncated` is
+///   `true` — the caller keeps the partial result and says so;
+/// - anything else (permissions, a directory, invalid UTF-8): `Err`, which
+///   the caller reports once and then falls back to its built-in default.
+pub fn read_optional_text(path: &Path, max_bytes: u64) -> std::io::Result<Option<(String, bool)>> {
+    let file = match std::fs::File::open(path) {
+        Ok(f) => f,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let mut bytes = Vec::new();
+    file.take(max_bytes.saturating_add(1)).read_to_end(&mut bytes)?;
+    let truncated = bytes.len() as u64 > max_bytes;
+    if truncated {
+        let keep = bytes[..max_bytes as usize].iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+        bytes.truncate(keep);
+    }
+    let text = String::from_utf8(bytes).map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    Ok(Some((text, truncated)))
 }
 
 /// Resolves one XDG base directory: `$<xdg_var>/radar-workstation` if
@@ -57,6 +85,34 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+
+    fn temp_file(name: &str, contents: &[u8]) -> PathBuf {
+        let dir = env::temp_dir().join(format!("radar-workstation-paths-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(name);
+        std::fs::write(&path, contents).unwrap();
+        path
+    }
+
+    #[test]
+    fn read_optional_text_distinguishes_missing_readable_and_unreadable() {
+        let missing = env::temp_dir().join("radar-workstation-definitely-missing-file");
+        assert!(matches!(read_optional_text(&missing, 1024), Ok(None)));
+
+        let ok = temp_file("ok.txt", b"a\nb\n");
+        assert_eq!(read_optional_text(&ok, 1024).unwrap(), Some(("a\nb\n".to_string(), false)));
+
+        let bad = temp_file("bad.txt", &[0xFF, 0xFE, b'\n']);
+        assert!(read_optional_text(&bad, 1024).is_err(), "invalid UTF-8 is unreadable, not a panic");
+        assert!(read_optional_text(&env::temp_dir(), 1024).is_err(), "a directory is unreadable");
+    }
+
+    #[test]
+    fn read_optional_text_keeps_whole_lines_inside_the_bound() {
+        let path = temp_file("big.txt", b"line one\nline two\nline three\n");
+        assert_eq!(read_optional_text(&path, 12).unwrap(), Some(("line one\n".to_string(), true)));
+        assert_eq!(read_optional_text(&path, 3).unwrap(), Some((String::new(), true)));
+    }
 
     /// Every test in this module mutates process-wide environment
     /// variables (`std::env::set_var`), which is inherently a shared,

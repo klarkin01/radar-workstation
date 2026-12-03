@@ -73,5 +73,6 @@ pub fn snapshot(frames: Vec<Arc<Frame>>) -> StateSnapshot {
         frames,
         revision: 1,
         ingest: radar_workstation::ingest::s3_poll::IngestStatus::default(),
+        obs: Default::default(),
     }
 }
