@@ -59,6 +59,7 @@ leave `SITE` out, the `site` config key is used.
 | `Home` | Reset view to site-centered, 230 km range (keeps the product/tilt selection) |
 | `R` | Toggle range rings and azimuth spokes |
 | `H` | Toggle primary roads overlay |
+| `O` | Toggle surface observation plots (needs `obs.enabled = true`; otherwise it shows a hint and fetches nothing) |
 | `Space` | Play / pause the loop |
 | `[` / `]` | Step back / forward one volume (stops playback; `]` past the newest volume returns to live) |
 | `End` | Jump back to live |
@@ -91,8 +92,13 @@ leave `SITE` out, the `site` config key is used.
   stops.
 - **`poll Ns ago`** shows when the last poll of the bucket succeeded. It tells you the
   network path is healthy. It does not tell you how fresh the data is.
+- **`OBS: … — newest report N old`** appears in the alert colour only after three
+  surface-observation polls in a row have failed. The last good plots stay on screen.
+  A healthy observation layer shows nothing in the status bar.
 - **Cursor readout.** Move the mouse over the radar display and a box beside the cursor shows
-  range, azimuth, beam height, and the data value under the cursor.
+  range, azimuth, beam height, and the data value under the cursor. Within 12 px of a
+  station plot it adds that station's id, name, report age, and the raw METAR, including
+  the remarks and the `$` maintenance flag the plot does not show.
 
 ## Configuration
 
@@ -118,6 +124,9 @@ log), and that key falls back to its default. Unknown keys are ignored and kept.
 | `timeline.loop_frames` | integer, 2–64 (out of range → default; the `,` `.` keys) | `12` | yes | [ADR-0031](docs/adr/0031-timeline-semantics.md) |
 | `timeline.frame_ms` | integer, 50–2000 ms per loop frame (out of range → default) | `250` | no | [ADR-0031](docs/adr/0031-timeline-semantics.md) |
 | `timeline.dwell_ms` | integer, 0–10000 ms extra hold on the loop's last frame (out of range → default) | `1500` | no | [ADR-0031](docs/adr/0031-timeline-semantics.md) |
+| `obs.enabled` | `true` / `false` (fetch surface observations from `aviationweather.gov`) | `false` | no | [ADR-0035](docs/adr/0035-surface-observations.md) |
+| `obs.temperature_unit` | `F` / `C` (station-plot temperature and dewpoint) | `F` | no | [ADR-0035](docs/adr/0035-surface-observations.md) |
+| `view.obs` | `true` / `false` (the `O` toggle) | `true` | yes | [ADR-0035](docs/adr/0035-surface-observations.md) |
 
 Values that are written back are saved only on a clean exit, and only if they changed.
 
@@ -143,6 +152,49 @@ it costs about one volume download per retained volume (tens of MB at launch). O
 metered or locked-down link, set `history.backfill = false`. The loop then fills only
 from volumes received after launch, and the app makes one connection.
 
+## Surface observations
+
+Station plots from METAR reports: sky cover, a wind barb, temperature (upper left),
+dewpoint (lower left), present weather as METAR codes (`+TSRA`), and sea-level pressure
+(upper right, the last three digits of tenths of hPa, so `024` is 1002.4 hPa). Wind is
+in knots: a half barb is 5 kt, a full barb 10 kt, a pennant 50 kt. Calm is a second
+ring, and `M` in the circle means no sky report. Each barb is drawn relative to true
+north at its own station, so it stays correct at the edge of the range.
+
+**Off by default.** Set `obs.enabled = true` to turn it on. That adds **one HTTPS
+connection, to `aviationweather.gov`** (the NOAA/NWS Aviation Weather Center), and
+nothing else. The app polls every 5 minutes, for the stations in its station table within
+460 km of the site. The request names those stations, which tells AWC the area you are
+watching (the radar bucket already learns the site from its own requests). Headless mode
+never fetches observations. The setting is read at startup.
+
+**Time-matched.** When live, each station shows its newest report. When paused or
+looping, each station shows the report that was current at the displayed volume's
+time. A station with nothing in the 90 minutes before that time shows nothing.
+
+**The station table.** The app ships a table of about 7,700 METAR stations worldwide.
+You can add, move or remove stations, or replace the whole table, with a file at
+`$XDG_DATA_HOME/radar-workstation/stations.txt` (usually
+`~/.local/share/radar-workstation/stations.txt`). There is no config key for it. It is
+read once at startup, like the palettes.
+
+```
+# id    lat        lon         rank  name
+ZZZZ    39.0500    -75.3000    0     MY FIELD SITE     # add (rank 0 wins the declutter)
+KDOV    39.1300    -75.4650    1     DOVER AFB         # replace the built-in KDOV by id
+!KGED                                                  # remove a built-in station
+```
+
+- One station per line: id (3–6 letters or digits), latitude, longitude, rank (0–9;
+  lower is drawn first when plots collide), and an optional name, which may contain
+  spaces. `#` starts a comment anywhere on a line.
+- A line that says `replace-builtin` starts from an empty table instead, for an
+  air-gapped list or a curated set.
+- A bad line is skipped, and F1 lists its line number and reason (the first 10). A broken
+  or unreadable file never stops the app from starting, and the built-in table is used.
+- F1 shows the observation source, the last successful poll, how many stations are in the
+  table, in range, and reporting, and what your file added, removed and rejected.
+
 ## What it doesn't do yet
 
 - No archive playback. The loop covers what the chunk bucket still holds, which is the
@@ -150,7 +202,9 @@ from volumes received after launch, and the app makes one connection.
   arbitrary past time.
 - No map imagery/tiles (satellite or street-map backdrop), only vector boundaries and
   roads. This is a deliberate v1.0 scope decision, not a bug.
-- No placefiles (warning polygons, storm reports, spotter/lightning overlays).
+- No placefiles (warning polygons, storm reports, spotter/lightning overlays). They are
+  deferred to after v1.0 ([ADR-0034](docs/adr/0034-placefiles-deferred.md)). Surface
+  observations are built in instead (above).
 - No velocity dealiasing.
 - No in-app way to change radar site. Restart with a different site argument instead.
 

@@ -135,7 +135,7 @@ Layers are composited by wgpu in this order, back to front:
 | 5 | State / country boundaries | Baked overlay bundle (Natural Earth 10m) | Always visible, drawn over the radar (ADR-0032). Distinguished from counties by colour/opacity contrast, not line width — wgpu `LineList` primitives have no width control, so both are 1 px. |
 | 6 | Major highways | Baked overlay bundle (TIGER/Line Primary Roads, Douglas–Peucker ε = 30 m) | Toggleable (`H`, persisted). Shown at all zoom levels. Simplified at bake time — 30 m is half a pixel at `view::MIN_M_PER_PX` and 8.3× finer than a 250 m gate; the source carries a vertex every 87.7 m. **13 of 163 sites have no coverage** (overseas DoD, interior Alaska, outer Hawaii) — TIGER is a US product; those sites' road layer draws nothing and reports nothing (confirmed by offscreen render, PABC). Drawn over the radar (ADR-0032). ADR-0029. |
 | 6a | Reference geometry | Range rings, azimuth spokes, active site marker (Stage 4) | `LineList` in world metres through the view uniform. Toggled by `R`, persisted. Drawn above the map lines, so a boundary never covers a range ring or the site marker. Ring labels drawn by egui. |
-| 7 | Placefile overlays | Parsed placefile data | **Stage 6.** Drawn per-placefile in user-configured order. |
+| 7 | Surface observations (ADR-0035) | METAR from `aviationweather.gov`, placed by the station table (`obs/stations.txt` + the operator's file) | Station plots drawn by egui at `Order::Background`, in the label painter before the labels — no wgpu pipeline, no texture. Toggleable (`O`, persisted); fetched only when `obs.enabled = true`. Time-matched to the displayed volume. Placefiles, which held this slot, are deferred (ADR-0034). |
 | 8 | Radar site markers | Bundled site list | Every other bundled site (the active site's marker is layer 6a), projected against the active site at renderer init (Stage 5). Not clickable; runtime site selection is Stage 7. ICAO labels share layer 9's declutter pass, entering at rank 0. |
 | 9 | City labels | Baked overlay bundle (Natural Earth 10m `populated_places`) | Drawn by egui at `Order::Background`, which *is* compositing slot 9 — layers 1–8 are all wgpu and layer 10 is egui chrome, so there is no wgpu layer above this one. One screen-space declutter pass shared with layer 8's site labels (site labels win any collision — ADR-0028 §5 erratum, S5-g). No toggle. |
 
@@ -151,8 +151,8 @@ counties as the least prominent line. Pass 1's order is written once, in
 **Stage 5 status** (layer numbers as amended by ADR-0032)**:** layers 1, 3, 4, 5, 6, 6a, 8, and 9 all have a data source and a
 renderer (`render::overlay`, `render::labels`) as of `docs/plans/stage-5-map-underlays.md`.
 **Layer 2 has no v1.0 data source at all** — the tile subsystem is deferred to post-v1.0
-by ADR-0027 (closing Q18), so v1.0's basemap is vector-only. Layer 7 (placefiles) is
-Stage 6, gated on Q6. The two-pass frame (pass 1: clear + scene; pass 2: egui) did not
+by ADR-0027 (closing Q18), so v1.0's basemap is vector-only. Layer 7 is surface
+observations (Stage 6 as revised, ADR-0035); placefiles are deferred (ADR-0034). The two-pass frame (pass 1: clear + scene; pass 2: egui) did not
 change when layers 4–6, 8, and 9 landed — they slot into pass 1 in this order, after the
 radar draw as the table above shows.
 
@@ -415,18 +415,38 @@ by which `reference.rs` computes `ring_labels()` and `ui.rs` paints them.
 
 ---
 
-## Placefile Rendering
+## Surface Observation Rendering (layer 7, ADR-0035)
 
-Placefiles contain a mix of geometry types: polygons (warning outlines), polylines
-(storm tracks), icons (LSR markers), and text labels. Each is rendered as follows:
+Station plots (`render::obs`) are egui shapes, not wgpu geometry: the sky circle (a ring,
+a filled convex sector for FEW/SCT/BKN, a disc for OVC, ⊗ for VV, `M` for missing), the
+wind staff with half barbs, barbs and pennants (filled triangles), and text for
+temperature, dewpoint, weather codes and sea-level pressure. Every primitive is painted
+twice, a near-black shadow under light yellow `(255, 236, 140)`; the colour was chosen by
+ADR-0032's measured-ΔE method (ADR-0035 §7).
 
-- **Polygons** — tessellated at parse time, rendered as filled or stroked primitives
-- **Polylines** — rendered as line primitives
-- **Icons** — rendered as textured quads from a bundled icon spritesheet
-- **Text labels** — rendered via egui's text rendering, composited in the egui pass
+- **Local north (D-9).** Wind direction is relative to true north *at the station*. In
+  this site-centred azimuthal equidistant frame north rotates away from screen-up with
+  distance, so each placed station carries `north_rad`, computed once at load by
+  projecting a point 1 km north of it, and the barb is rotated by it.
+- **Barb side.** Northern Hemisphere convention: barbs on the clockwise side of the
+  staff, toward low pressure.
+- **Declutter (D-10).** `render::labels::select` takes sized boxes with a key, and one
+  pass runs over site labels, then station plots (table rank, then distance), then city
+  labels. The selection is memoised on the view, the viewport, the obs revision, the
+  display toggle and the matched time. A frame without pan, zoom, new data or a new
+  minute costs nothing.
+- **Time (D-8).** `render::timeline::time_context` gives the time to match: the wall clock
+  (to the minute) when live, the displayed volume's start time otherwise. Each station
+  shows its newest report at or before that time and no older than 90 minutes.
 
-Placefile geometry is re-tessellated when new placefile data arrives (typically every
-60–300 seconds). This is infrequent and not performance-sensitive.
+The render loop selects, lays out and paints. It never fetches, decodes or projects.
+
+### Placefiles (deferred, ADR-0034)
+
+Placefiles are not in v1.0. The parked design is `design/placefiles.md`. When they
+return, layer 7 needs a new wgpu `TriangleList` pipeline for filled polygons (the only
+`TriangleList` today is `render::radar`'s full-screen triangle), and the icon question
+(Q23) reopens.
 
 ---
 
@@ -439,7 +459,7 @@ no textures are re-generated, no data is re-fetched when the user pans or zooms.
 **Spatial stability** means the display does not jump, reflow, or reset when:
 - A new scan arrives and replaces the previous one
 - The active product or sweep is changed
-- A placefile updates
+- Surface observations update
 - The window is resized
 
 In all of these cases, the view transform is preserved. The user's spatial context

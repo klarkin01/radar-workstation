@@ -57,6 +57,16 @@ pub fn unix_secs_from_civil(t: CivilTime) -> i64 {
     days_from_civil(y, mo, d) * 86_400 + h as i64 * 3600 + mi as i64 * 60 + s as i64
 }
 
+/// Broken-down UTC civil time for Unix seconds — the inverse of
+/// [`unix_secs_from_civil`]. METAR's `DDHHMMZ` resolution
+/// (`obs::metar`) needs the current year and month from the wall clock.
+pub fn utc_from_unix(secs: i64) -> CivilTime {
+    let days = secs.div_euclid(86_400);
+    let s = secs.rem_euclid(86_400) as u32;
+    let (year, month, day) = civil_from_days(days);
+    (year, month, day, s / 3600, (s % 3600) / 60, s % 60)
+}
+
 /// Hinnant's `civil_from_days`: days since 1970-01-01 → `(year, month,
 /// day)`, month and day 1-based. Valid for any `i64` day count.
 fn civil_from_days(z: i64) -> (i32, u32, u32) {
@@ -158,6 +168,15 @@ mod tests {
     fn unix_secs_from_nexrad_clamps_a_malformed_time_of_day() {
         // days_since_epoch(1) == 0, so only the clamped time-of-day remains.
         assert_eq!(unix_secs_from_nexrad(1, u32::MAX), 86_399);
+    }
+
+    #[test]
+    fn utc_from_unix_inverts_unix_secs_from_civil() {
+        for secs in [0, 1, 86_399, 86_400, 951_782_400 + 86_399, 1_798_761_599, -1, -86_401] {
+            assert_eq!(unix_secs_from_civil(utc_from_unix(secs)), secs, "round-trip at {secs}");
+        }
+        assert_eq!(utc_from_unix(0), (1970, 1, 1, 0, 0, 0));
+        assert_eq!(utc_from_unix(-1), (1969, 12, 31, 23, 59, 59));
     }
 
     #[test]

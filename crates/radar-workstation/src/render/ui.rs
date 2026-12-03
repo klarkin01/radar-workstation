@@ -16,14 +16,17 @@ use radar_workstation::compute::grid::azimuth_slot;
 use radar_workstation::compute::palette::Palette;
 use radar_workstation::compute::{geometry, DisplayProduct, SweepGrid};
 use radar_workstation::ingest::backfill::BackfillStatus;
+use radar_workstation::config::TemperatureUnit;
 use radar_workstation::ingest::s3_poll::{IngestState, IngestStatus};
+use radar_workstation::obs::ObsState;
 use radar_workstation::sites::Site;
 use radar_workstation::state::StateSnapshot;
 
 use radar_workstation::time::{format_utc, unix_secs_from_nexrad, utc_from_nexrad};
 use radar_workstation::vcp;
 
-use super::labels::PlacedLabel;
+use super::labels::{LabelKey, PlacedLabel};
+use super::obs::{self as plots, CurrentPlot};
 use super::reference;
 use super::timeline::{self, DisplayedScan, ModeKind, Resolved};
 use super::view::{self, ViewState};
@@ -56,10 +59,19 @@ pub struct ChromeInput<'a> {
     pub now_unix: i64,
     /// Physical viewport size, for placing range-ring labels in screen space.
     pub viewport: (f32, f32),
-    /// This frame's declutter-selected city/site labels (§9.3), already in
-    /// screen space — computed once per `redraw` by
-    /// `render::labels::select`, not here.
+    /// This frame's declutter-selected city/site labels and station plots
+    /// (§9.3, design/surface-obs.md D-10), already in screen space —
+    /// computed once per `redraw` by `render::labels::select`, not here.
+    /// A `LabelKey::Station(i)` indexes `plots`.
     pub placed_labels: &'a [PlacedLabel],
+    /// The reports current at the displayed time, for this frame's station
+    /// plots (D-8), in station priority order.
+    pub plots: &'a [CurrentPlot],
+    /// `obs.enabled` (D-3): whether the obs task runs at all.
+    pub obs_enabled: bool,
+    pub temperature_unit: TemperatureUnit,
+    /// Show D-3's one-line hint: `O` was pressed while `obs.enabled` is off.
+    pub obs_hint: bool,
 }
 
 /// What the operator did to the chrome this frame — the render loop applies
@@ -250,6 +262,59 @@ fn backfill_label(status: &IngestStatus) -> Option<String> {
     }
 }
 
+/// The cursor readout reaches a station plot within this many pixels (D-11).
+pub const OBS_READOUT_PX: f32 = 12.0;
+/// The raw METAR in the readout: wrapped at this many characters, at most
+/// this many lines (D-11).
+const RAW_LINE_CHARS: usize = 52;
+const RAW_MAX_LINES: usize = 4;
+/// A healthy obs layer shows nothing in the status bar; after this many
+/// failed polls in a row it is stale and says so (D-12).
+pub const OBS_STALE_AFTER_FAILURES: u32 = 3;
+pub const OBS_DISABLED_HINT: &str = "surface obs off \u{2014} set obs.enabled = true (see QUICK-START)";
+
+/// D-12's one status-bar item: nothing while healthy (Instrument
+/// Principle); `OBS: <error> — newest report N old` once stale.
+pub fn obs_status_label(obs: &ObsState, now_unix: i64) -> Option<String> {
+    if !obs.enabled || obs.consecutive_failures < OBS_STALE_AFTER_FAILURES {
+        return None;
+    }
+    let error = obs.last_error.as_deref().unwrap_or("failing");
+    Some(match obs.newest_report_unix() {
+        Some(t) => format!("OBS: {error} \u{2014} newest report {} old", format_age(now_unix - t)),
+        None => format!("OBS: {error} \u{2014} no reports yet"),
+    })
+}
+
+/// D-11: the readout lines for one station — id, name and report age, then
+/// the raw report wrapped at word boundaries, cut with `…` past
+/// [`RAW_MAX_LINES`].
+pub fn obs_readout_lines(id: &str, name: &str, raw: &str, age_secs: i64) -> Vec<String> {
+    let mut out = vec![format!("{id}  {name}  \u{b7} {} old", format_age(age_secs)).trim().to_string()];
+    let mut line = String::new();
+    let mut lines = Vec::new();
+    for word in raw.split_whitespace() {
+        if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > RAW_LINE_CHARS {
+            lines.push(std::mem::take(&mut line));
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.extend(word.chars().take(RAW_LINE_CHARS));
+    }
+    if !line.is_empty() {
+        lines.push(line);
+    }
+    if lines.len() > RAW_MAX_LINES {
+        lines.truncate(RAW_MAX_LINES);
+        if let Some(last) = lines.last_mut() {
+            last.push_str(" \u{2026}");
+        }
+    }
+    out.extend(lines);
+    out
+}
+
 pub fn draw(ui: &mut egui::Ui, input: &ChromeInput) -> ChromeOutput {
     let ctx = ui.ctx().clone();
     status_bar(ui, input);
@@ -264,14 +329,14 @@ pub fn draw(ui: &mut egui::Ui, input: &ChromeInput) -> ChromeOutput {
     // City/site labels (layer 9, §9.3): no toggle, unlike range rings — a
     // site marker has no way to be read without its identifier, and FR-DR-3
     // only marks layer 6 (highways) toggleable.
-    city_labels(&ctx, input.placed_labels);
+    city_labels(&ctx, input);
     if input.snapshot.sweeps.is_empty() {
         loading_indicator(&ctx, input);
     } else {
         cursor_readout(&ctx, input);
     }
     if input.show_help {
-        help_overlay(&ctx);
+        help_overlay(&ctx, input);
     }
     ChromeOutput { scrub_to }
 }
@@ -350,25 +415,48 @@ fn ring_labels(ctx: &egui::Context, input: &ChromeInput) {
     }
 }
 
-/// City names and radar site identifiers (layer 9, §9.3), already placed in
-/// screen space by `render::labels::select`. Two `painter.text` calls per
-/// label — a near-black copy offset by `(1, 1)` under the light text — so a
-/// name stays legible over saturated reflectivity. That doubles ADR-0028
+/// Station plots (layer 7, design/surface-obs.md D-9), then city names and
+/// radar site identifiers (layers 8–9, §9.3), all already placed in screen
+/// space by `render::labels::select`. One painter, plots first, so a label
+/// always draws over a plot. Two `painter.text` calls per label — a
+/// near-black copy offset by `(1, 1)` under the light text — so a name
+/// stays legible over saturated reflectivity. That doubles ADR-0028
 /// Measurement 3's per-label cost (500 labels: 0.108 ms -> ~0.22 ms against
 /// a 16.7 ms frame budget), a trade worth stating here so a later reader
-/// does not "simplify" the shadow away.
-fn city_labels(ctx: &egui::Context, placed: &[PlacedLabel]) {
+/// does not "simplify" the shadow away. Station plots carry the same shadow
+/// (`render::obs::paint`).
+fn city_labels(ctx: &egui::Context, input: &ChromeInput) {
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("city_labels")));
     let shadow = egui::Color32::from_rgba_unmultiplied(0, 0, 0, 190);
     let text_color = egui::Color32::from_rgba_unmultiplied(215, 220, 230, 235);
     let font = egui::FontId::proportional(12.0);
-    for label in placed {
-        // The same left-bottom anchor at `point + (5, -3)` that
-        // `render::labels::candidate_box` reserved screen space for.
-        let pos = egui::pos2(label.screen.0 + 5.0, label.screen.1 - 3.0);
-        painter.text(pos + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, label.text, font.clone(), shadow);
-        painter.text(pos, egui::Align2::LEFT_BOTTOM, label.text, font.clone(), text_color);
+    let obs = &input.snapshot.obs;
+    for label in input.placed_labels {
+        let LabelKey::Station(i) = label.key else { continue };
+        let Some(plot) = input.plots.get(i as usize) else { continue };
+        let Some(station) = obs.stations.get(plot.station) else { continue };
+        let shapes = plots::plot_shapes(&plot.report, label.screen, station.north_rad, input.temperature_unit);
+        plots::paint(&painter, &shapes, &font);
     }
+    for label in input.placed_labels {
+        let LabelKey::Text(text) = label.key else { continue };
+        // The same left-bottom anchor at `point + (5, -3)` that
+        // `render::labels::LabelCandidate::text` reserved screen space for.
+        let pos = egui::pos2(label.screen.0 + 5.0, label.screen.1 - 3.0);
+        painter.text(pos + egui::vec2(1.0, 1.0), egui::Align2::LEFT_BOTTOM, text, font.clone(), shadow);
+        painter.text(pos, egui::Align2::LEFT_BOTTOM, text, font.clone(), text_color);
+    }
+}
+
+/// The plot under the cursor (D-11): the nearest placed plot within
+/// [`OBS_READOUT_PX`].
+fn plot_under_cursor<'a>(input: &'a ChromeInput, cursor: (f32, f32)) -> Option<&'a CurrentPlot> {
+    let placed: Vec<(u32, (f32, f32))> = input
+        .placed_labels
+        .iter()
+        .filter_map(|l| if let LabelKey::Station(i) = l.key { Some((i, l.screen)) } else { None })
+        .collect();
+    plots::nearest_plot(&placed, cursor, OBS_READOUT_PX).and_then(|i| input.plots.get(i as usize))
 }
 
 fn status_bar(root: &mut egui::Ui, input: &ChromeInput) {
@@ -434,6 +522,14 @@ fn status_bar(root: &mut egui::Ui, input: &ChromeInput) {
             if let Some(message) = absence_message(product, r) {
                 ui.separator();
                 ui.colored_label(ACCENT, message);
+            }
+            if let Some(obs) = obs_status_label(&input.snapshot.obs, input.now_unix) {
+                ui.separator();
+                ui.colored_label(ACCENT, obs);
+            }
+            if input.obs_hint {
+                ui.separator();
+                ui.label(OBS_DISABLED_HINT);
             }
             for notice in timeline_notices(input) {
                 ui.separator();
@@ -540,6 +636,16 @@ fn cursor_readout(ctx: &egui::Context, input: &ChromeInput) {
                 ui.label(format!("{:.1} km  {:03.0}°", ground_m / 1000.0, az_deg));
                 ui.label(format!("{height_ft:.0} ft"));
                 ui.label(value_line);
+                // Placed positions are painted as-is, so compare in the same space.
+                if let Some(plot) = plot_under_cursor(input, (pos.x, pos.y)) {
+                    if let Some(station) = input.snapshot.obs.stations.get(plot.station) {
+                        ui.separator();
+                        let age = input.now_unix - plot.report.obs_unix;
+                        for line in obs_readout_lines(station.id.as_str(), &station.name, &plot.report.raw, age) {
+                            ui.monospace(line);
+                        }
+                    }
+                }
             });
         });
 }
@@ -558,7 +664,52 @@ fn loading_indicator(ctx: &egui::Context, input: &ChromeInput) {
         });
 }
 
-fn help_overlay(ctx: &egui::Context) {
+/// F1's obs block (D-12): source, health, station counts, decode summary,
+/// and what the operator's station file did.
+pub fn obs_help_lines(obs: &ObsState, obs_enabled: bool, now: Instant) -> Vec<String> {
+    if !obs_enabled {
+        return vec!["off (obs.enabled = false): no connection to aviationweather.gov is made".to_string()];
+    }
+    let info = &obs.info;
+    let mut out = vec![match age_secs(obs.last_success, now) {
+        Some(secs) => format!("source {}, last success {} ago", http_ingest::AWC_HOST, format_age(secs as i64)),
+        None => format!("source {}, no successful poll yet", http_ingest::AWC_HOST),
+    }];
+    if let Some(error) = &obs.last_error {
+        out.push(format!("last poll failed: {error}"));
+    }
+    out.push(format!(
+        "stations: {} in table, {} in range, {} reporting",
+        info.table_len,
+        obs.stations.len(),
+        obs.reporting()
+    ));
+    if obs.enabled && obs.stations.is_empty() {
+        out.push("no stations in table within 460 km \u{2014} nothing is fetched".to_string());
+    }
+    out.push(format!("last poll: {} undecodable line(s), {} unrecognised group(s) skipped", info.undecodable, info.skipped_tokens));
+    if let Some(sample) = &info.undecodable_sample {
+        out.push(format!("  e.g. {sample:?}"));
+    }
+    let path = info.user_path.as_ref().map_or("(no data directory)".to_string(), |p| p.display().to_string());
+    if info.user_file_read {
+        out.push(format!(
+            "station file {path}: {} accepted, {} removed, {} rejected{}",
+            info.user_accepted,
+            info.user_removed,
+            info.user_rejected,
+            if info.replaced_builtin { ", built-in table replaced" } else { "" }
+        ));
+        for (line, reason) in &info.user_first_rejected {
+            out.push(format!("  line {line}: {reason}"));
+        }
+    } else {
+        out.push(format!("station file {path}: not present (built-in table only)"));
+    }
+    out
+}
+
+fn help_overlay(ctx: &egui::Context, input: &ChromeInput) {
     egui::Window::new("Keys")
         .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
         .collapsible(false)
@@ -573,6 +724,7 @@ fn help_overlay(ctx: &egui::Context) {
                 ("Home", "reset view (selection kept)"),
                 ("R", "toggle range rings / spokes"),
                 ("H", "toggle highways"),
+                ("O", "toggle surface observations (needs obs.enabled = true)"),
                 ("Space", "play / pause the loop"),
                 ("[ / ]", "step back / forward one volume (] past the newest returns to live)"),
                 ("End", "jump to live"),
@@ -585,6 +737,11 @@ fn help_overlay(ctx: &egui::Context) {
                     ui.monospace(k);
                     ui.label(v);
                 });
+            }
+            ui.separator();
+            ui.strong("Surface observations");
+            for line in obs_help_lines(&input.snapshot.obs, input.obs_enabled, input.now) {
+                ui.label(line);
             }
         });
 }
@@ -746,6 +903,73 @@ mod tests {
     fn age_is_labelled_plainly_when_live() {
         let (text, _) = age_label(&resolved(ModeKind::Live, 2, 2), NOW).unwrap();
         assert_eq!(text, "age 2m 00s");
+    }
+
+    // --- surface observations (design/surface-obs.md D-11, D-12) ---
+
+    fn obs_with(failures: u32, newest_min_ago: Option<i64>) -> ObsState {
+        use radar_workstation::obs::metar::decode;
+        let mut obs = ObsState { enabled: true, consecutive_failures: failures, ..ObsState::default() };
+        obs.last_error = (failures > 0).then(|| "HTTP error status: 503".to_string());
+        if let Some(m) = newest_min_ago {
+            let t = NOW - m * 60;
+            let (_, _, d, h, mi, _) = radar_workstation::time::utc_from_unix(t);
+            let r = decode(&format!("METAR KDOV {d:02}{h:02}{mi:02}Z 23011KT"), NOW).unwrap();
+            obs.reports.insert(r.station, vec![std::sync::Arc::new(r)]);
+        }
+        obs
+    }
+
+    #[test]
+    fn the_obs_status_item_is_silent_while_healthy_and_names_the_failure_once_stale() {
+        assert_eq!(obs_status_label(&obs_with(0, Some(5)), NOW), None, "healthy: nothing");
+        assert_eq!(obs_status_label(&obs_with(2, Some(5)), NOW), None, "failing, not yet stale");
+        assert_eq!(
+            obs_status_label(&obs_with(3, Some(22)), NOW).as_deref(),
+            Some("OBS: HTTP error status: 503 \u{2014} newest report 22m 00s old")
+        );
+        assert_eq!(
+            obs_status_label(&obs_with(3, None), NOW).as_deref(),
+            Some("OBS: HTTP error status: 503 \u{2014} no reports yet")
+        );
+        let disabled = ObsState { consecutive_failures: 9, ..ObsState::default() };
+        assert_eq!(obs_status_label(&disabled, NOW), None, "disabled: never");
+    }
+
+    #[test]
+    fn the_disabled_hint_names_the_key_to_set() {
+        assert!(OBS_DISABLED_HINT.contains("obs.enabled = true"));
+        let lines = obs_help_lines(&ObsState::default(), false, Instant::now());
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].contains("no connection"));
+    }
+
+    #[test]
+    fn the_f1_block_counts_and_names_rejected_lines() {
+        let mut obs = obs_with(0, Some(3));
+        obs.info.table_len = 7738;
+        obs.info.user_file_read = true;
+        obs.info.user_accepted = 1;
+        obs.info.user_removed = 1;
+        obs.info.user_rejected = 1;
+        obs.info.user_first_rejected = vec![(3, "invalid station id")];
+        let lines = obs_help_lines(&obs, true, Instant::now());
+        assert!(lines.iter().any(|l| l.contains("7738 in table")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("1 accepted, 1 removed, 1 rejected")), "{lines:?}");
+        assert!(lines.iter().any(|l| l.contains("line 3: invalid station id")), "{lines:?}");
+    }
+
+    #[test]
+    fn the_readout_wraps_the_raw_report_and_truncates_past_four_lines() {
+        let raw = "METAR KILG 280051Z AUTO 23009KT 10SM OVC050 08/02 A2958 RMK AO2 SLP018 T00830017 PNO $";
+        let lines = obs_readout_lines("KILG", "WILMINGTON", raw, 12 * 60 + 3);
+        assert_eq!(lines[0], "KILG  WILMINGTON  \u{b7} 12m 03s old");
+        assert!(lines[1..].iter().all(|l| l.chars().count() <= RAW_LINE_CHARS));
+        assert_eq!(lines[1..].join(" "), raw, "nothing lost when it fits");
+        let long = "TOKEN ".repeat(80);
+        let lines = obs_readout_lines("KILG", "", &long, 0);
+        assert_eq!(lines.len(), 1 + RAW_MAX_LINES);
+        assert!(lines.last().unwrap().ends_with('\u{2026}'));
     }
 
     #[test]

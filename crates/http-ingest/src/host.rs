@@ -26,9 +26,21 @@ impl Bucket {
     }
 }
 
+/// The Aviation Weather Center's API host — the one surface-observation
+/// destination (ADR-0035, design/surface-obs.md D-2). The bare host, not
+/// `www.`: AWC asks API clients to connect "via HTTPS and not using www
+/// subdomain". A `&'static str` beside [`Bucket`] so the crate's complete
+/// destination set stays readable in this one file.
+pub const AWC_HOST: &str = "aviationweather.gov";
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn awc_host_is_the_bare_api_host() {
+        assert_eq!(AWC_HOST, "aviationweather.gov");
+    }
 
     #[test]
     fn host_returns_the_two_adr_0011_hosts() {

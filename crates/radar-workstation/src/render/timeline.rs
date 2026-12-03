@@ -359,9 +359,9 @@ pub fn step_cut(cuts: &[CutKey], current: Option<CutKey>, dir: i32) -> Option<Cu
     }
 }
 
-/// What a future layer 7 (placefiles) reads to know which time to draw
-/// (D-10). The only timeline accessor outside the display path.
-#[allow(dead_code)] // Stage 6 is the first caller.
+/// What layer 7 (surface observations, design/surface-obs.md D-8) reads to
+/// know which time to draw (D-10). The only timeline accessor outside the
+/// display path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeContext {
     Live,
@@ -369,7 +369,6 @@ pub enum TimeContext {
     At(i64),
 }
 
-#[allow(dead_code)] // Stage 6 is the first caller.
 pub fn time_context(r: &Resolved) -> TimeContext {
     match (r.kind, r.scan) {
         (ModeKind::Live, _) | (_, None) => TimeContext::Live,

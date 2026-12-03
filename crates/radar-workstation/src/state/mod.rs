@@ -38,6 +38,7 @@ use crate::assembly::VolumeId;
 use crate::compute::SweepGrid;
 use crate::event::{Event, EventLog};
 use crate::ingest::s3_poll::IngestStatus;
+use crate::obs::{ObsState, ObsUpdate};
 use crate::sites::Site;
 
 pub use apply::{apply, apply_from, Origin};
@@ -154,17 +155,28 @@ pub struct StateSnapshot {
     pub frames: Vec<Arc<history::Frame>>,
     pub revision: u64,
     pub ingest: IngestStatus,
+    /// Surface observations (design/surface-obs.md D-8): one refcount bump.
+    pub obs: Arc<ObsState>,
 }
 
 pub struct AppState {
     radar: RwLock<RadarState>,
+    /// A second lock beside `radar`, so radar writes and obs writes never
+    /// contend (D-8). Copy-on-write: `snapshot` clones the `Arc`, a write
+    /// clones the state only if a snapshot still holds the old one.
+    obs: RwLock<Arc<ObsState>>,
     ingest: watch::Receiver<IngestStatus>,
     events: Mutex<EventLog>,
 }
 
 impl AppState {
     pub fn new(site: &'static Site, ingest: watch::Receiver<IngestStatus>, policy: history::RetentionPolicy) -> Self {
-        Self { radar: RwLock::new(RadarState::new(site, policy)), ingest, events: Mutex::new(EventLog::new()) }
+        Self {
+            radar: RwLock::new(RadarState::new(site, policy)),
+            obs: RwLock::new(Arc::new(ObsState::default())),
+            ingest,
+            events: Mutex::new(EventLog::new()),
+        }
     }
 
     /// A poisoned lock (a panic while holding it) must never become a
@@ -182,7 +194,16 @@ impl AppState {
         self.radar.write().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
+    /// Apply one surface-observation update (D-8). One short write lock;
+    /// a poisoned lock is recovered, as `radar`'s is. Returns whether the
+    /// obs `revision` was bumped.
+    pub fn apply_obs(&self, update: ObsUpdate) -> bool {
+        let mut guard = self.obs.write().unwrap_or_else(|poisoned| poisoned.into_inner());
+        crate::obs::store::apply(Arc::make_mut(&mut guard), update)
+    }
+
     pub fn snapshot(&self) -> StateSnapshot {
+        let obs = Arc::clone(&self.obs.read().unwrap_or_else(|poisoned| poisoned.into_inner()));
         let radar = self.read_radar();
         let deque = radar.history.as_deque();
         StateSnapshot {
@@ -193,6 +214,7 @@ impl AppState {
             frames: radar.history.snapshot_frames(),
             revision: radar.revision,
             ingest: self.ingest.borrow().clone(),
+            obs,
         }
     }
 
@@ -320,6 +342,30 @@ mod tests {
             Instant::now(),
         );
         assert_eq!(state.event_log_len(), 2, "MissingStartChunk must reach the event log");
+    }
+
+    #[test]
+    fn apply_obs_bumps_the_obs_revision_and_a_snapshot_sees_it() {
+        let state = app_state();
+        let before = state.snapshot();
+        assert!(state.apply_obs(ObsUpdate::Stations { stations: Vec::new().into(), info: Default::default() }));
+        assert_eq!(before.obs.revision, 0, "a snapshot already taken is not changed under it");
+        assert_eq!(state.snapshot().obs.revision, 1);
+        assert!(state.snapshot().obs.enabled);
+    }
+
+    #[test]
+    fn a_poisoned_obs_lock_is_recovered() {
+        let state = std::sync::Arc::new(app_state());
+        let poisoner = std::sync::Arc::clone(&state);
+        let _ = std::thread::spawn(move || {
+            let _guard = poisoner.obs.write().unwrap();
+            panic!("poison the obs lock");
+        })
+        .join();
+        assert!(state.obs.is_poisoned());
+        assert!(!state.apply_obs(ObsUpdate::Failed { reason: "x".into() }));
+        assert_eq!(state.snapshot().obs.consecutive_failures, 1, "reads and writes still work");
     }
 
     #[test]

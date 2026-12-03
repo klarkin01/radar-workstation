@@ -68,8 +68,12 @@ boundary. No tile-fetching code exists and none is stubbed (ADR-0027 §3). The t
 design (ADR-0026) and the codec answer (ADR-0027 §2) are both recorded for when it
 returns. -->
 
-**FR-DA-7.** The application must fetch placefile data via HTTP or HTTPS from
-user-configured URLs, on a per-placefile polling interval.
+**FR-DA-7.** **[DEFERRED — post-v1.0, ADR-0034]** The application must fetch placefile
+data via HTTP or HTTPS from user-configured URLs, on a per-placefile polling interval.
+<!-- deferred 2026-11-27 ([ADR-0034](adr/0034-placefiles-deferred.md)): placefiles are out
+of v1.0, with the same treatment ADR-0027 gave tiles. The text is unchanged and
+unsuperseded. Surface observations, the content operators most used placefiles for, come
+from one fixed source instead (§2.6, ADR-0035). -->
 
 **FR-DA-8.** **[OPEN — Q14]** Fallback data source behavior: ADR-0011 establishes
 assembled volume files (`unidata-nexrad-level2`) as a secondary source if the chunk
@@ -201,14 +205,17 @@ direction from the site — the correct reference frame for single-site radar in
 4. County boundaries (always visible)
 5. State and country boundaries (always visible)
 6. Major highways (toggleable)
-7. Placefile overlays (in user-configured order)
+7. Surface observation station plots (toggleable; ADR-0035)
 8. Radar site markers
 9. City labels (zoom-dependent)
 10. UI chrome (egui, drawn last on top of all geospatial content)
 <!-- amended 2026-11-24 ([ADR-0032](adr/0032-map-vectors-over-radar.md)): the vector map
 layers moved above the radar image. Before, counties/states/highways were layers 3–5 and
 radar was layer 6, so any echo hid the boundaries inside it. Layers 7–10 are unchanged;
-tiles, a fill rather than a line, stay under the radar. -->
+tiles, a fill rather than a line, stay under the radar. --> <!-- amended 2026-11-27
+([ADR-0034](adr/0034-placefiles-deferred.md), [ADR-0035](adr/0035-surface-observations.md)):
+layer 7 was placefile overlays, now deferred; it is the station plots, drawn as egui shapes
+in the label painter before the labels. -->
 
 **FR-DR-4.** Radar data below the minimum displayable threshold must render as fully
 transparent, allowing map layers below to show through.
@@ -298,27 +305,61 @@ spatial-stability guarantee covers label selection as it covers the view transfo
 
 ---
 
-### 2.6 Placefiles
+### 2.6 Surface Observations
 
-**FR-PF-1.** The application must support the GRLevelX placefile format for user-supplied
-overlays.
+<!-- amended 2026-11-27 ([ADR-0034](adr/0034-placefiles-deferred.md),
+[ADR-0035](adr/0035-surface-observations.md), resolving Q26): this section was
+"Placefiles". FR-PF-1…6 are deferred and kept below. FR-SO-1…6 replace them for v1.0. -->
 
-**FR-PF-2.** The application must support user-configuration of one or more placefile
-URLs, each with an independent polling interval.
+**FR-SO-1.** When `obs.enabled` is set, the application must fetch METAR reports for the
+stations in its station table within 460 km of the active site from the Aviation Weather
+Center (`aviationweather.gov`) over HTTPS, at a fixed five-minute interval. Redirects are
+not followed. No other observation source is contacted
+([ADR-0035](adr/0035-surface-observations.md)).
 
-**FR-PF-3.** The minimum required placefile geometry types for v1.0 are: polygons
-(warning outlines), polylines (storm tracks), icons (point markers), and text labels.
+**FR-SO-2.** METAR reports must be decoded by the application's own decoder. Unrecognised
+groups are skipped and counted, never fatal.
 
-**FR-PF-4.** **[OPEN — Q6]** Full GRLevelX placefile feature scope for v1.0 is
-unresolved. The minimum viable subset (FR-PF-3) covers the most widely used placefiles.
-Additional features (HSV color blending, threshold conditions, etc.) may be deferred.
+**FR-SO-3.** Station positions must come from a station table built into the application,
+merged with an optional user station file in the XDG data directory. The user file can
+add, replace and remove stations, or replace the built-in table. A malformed user file
+must not prevent startup. No network connection is used to populate the table.
 
-**FR-PF-5.** Placefile fetch failures must not crash or freeze the application. The
-last successfully parsed placefile content must remain displayed. The error must be
-surfaced in the status bar.
+**FR-SO-4.** Each station must display the report current at the displayed time: the
+newest report at or before that time, no older than 90 minutes. That is wall-clock time
+when live and the displayed volume's time otherwise.
 
-**FR-PF-6.** Placefiles must be rendered in user-configured order. The user must be
-able to toggle individual placefiles on and off.
+**FR-SO-5.** Observation fetch failures must not crash or freeze the application. The
+last good reports remain displayed and the failure is surfaced in the status bar.
+
+**FR-SO-6.** Observations must be drawn as station plots (sky cover, wind barb relative
+to true north at the station, temperature, dewpoint, weather, sea-level pressure), with
+screen-space decluttering, and must be toggleable.
+
+#### Placefiles — deferred post-v1.0 ([ADR-0034](adr/0034-placefiles-deferred.md))
+
+**FR-PF-1.** **[DEFERRED — post-v1.0, ADR-0034]** The application must support the
+GRLevelX placefile format for user-supplied overlays.
+
+**FR-PF-2.** **[DEFERRED — post-v1.0, ADR-0034]** The application must support
+user-configuration of one or more placefile URLs, each with an independent polling
+interval.
+
+**FR-PF-3.** **[DEFERRED — post-v1.0, ADR-0034]** The minimum required placefile geometry
+types for v1.0 are: polygons (warning outlines), polylines (storm tracks), icons (point
+markers), and text labels.
+
+**FR-PF-4.** **[DEFERRED — post-v1.0, ADR-0034]** Full GRLevelX placefile feature scope.
+The minimum viable subset (FR-PF-3) covers the most widely used placefiles. Additional
+features (HSV color blending, threshold conditions, etc.) may be deferred. <!-- was
+[OPEN — Q6]; Q6 closed 2026-11-27 as deferred with the feature (ADR-0034). -->
+
+**FR-PF-5.** **[DEFERRED — post-v1.0, ADR-0034]** Placefile fetch failures must not crash
+or freeze the application. The last successfully parsed placefile content must remain
+displayed. The error must be surfaced in the status bar.
+
+**FR-PF-6.** **[DEFERRED — post-v1.0, ADR-0034]** Placefiles must be rendered in
+user-configured order. The user must be able to toggle individual placefiles on and off.
 
 ---
 
@@ -345,7 +386,7 @@ input.
 sweep via keyboard input without requiring mouse interaction.
 
 **FR-NI-4.** Pan and zoom state must be preserved across: new scan arrival, product
-and sweep changes, placefile updates, and window resize. The view must never reset or
+and sweep changes, surface observation updates, and window resize. The view must never reset or
 jump due to a data event. The user's spatial context is inviolable.
 
 ---
@@ -371,12 +412,15 @@ installation.
 
 ### 2.10 Configuration Persistence
 
-**FR-CP-1.** User configuration (active site, color table selections, placefile URLs
-and polling intervals, tile provider URL, toggleable layer states) must persist across
+**FR-CP-1.** User configuration (active site, color table selections, surface
+observation settings, tile provider URL, toggleable layer states) must persist across
 application restarts. <!-- amended 2026-09-02 (Stage 5, `docs/plans/stage-5-map-underlays.md`):
 "toggleable layer states" is now realized — `view.highways` (layer 6 since ADR-0032) and `view.reference`
 (range rings/spokes) round-trip through `config::load`/`save`, the same line-preserving,
-atomic, one-key-per-line pattern `view.product` already used. -->
+atomic, one-key-per-line pattern `view.product` already used. --> <!-- amended 2026-11-27
+([ADR-0035](adr/0035-surface-observations.md)): "placefile URLs and polling intervals" became
+"surface observation settings" — `obs.enabled` and `obs.temperature_unit` (read-only) and
+`view.obs` (written back). -->
 
 **FR-CP-2.** Configuration must be stored in a plain-text, human-readable format in
 the XDG config directory. The user must be able to edit configuration directly without
@@ -433,11 +477,16 @@ and are non-negotiable.
 
 **BC-1.** The application must never initiate a network connection that the user has
 not explicitly configured. The only permitted connections are: NEXRAD data polling
-(to the configured source), map tile fetching (to the configured tile provider), and
-placefile fetching (to user-configured URLs). Nothing else. Launch backfill (FR-DA-11,
+(to the configured source), and surface observation fetching (to `aviationweather.gov`,
+only when `obs.enabled` is set, [ADR-0035](adr/0035-surface-observations.md)). Nothing
+else. Map tile fetching (FR-DA-6, ADR-0027) and placefile fetching (FR-DA-7, ADR-0034) are
+deferred post-v1.0 and open no connection in v1.0. Launch backfill (FR-DA-11,
 [ADR-0033](adr/0033-launch-backfill.md)) is NEXRAD data fetching from the configured
 source: a second, disclosed connection to the same bucket while it runs, which
-`history.backfill = false` removes.
+`history.backfill = false` removes. <!-- amended 2026-11-27 (ADR-0034, ADR-0035): the
+tile and placefile clauses are marked deferred, and the one observation host is added
+behind its default-off key. The request it sends names the stations around the site,
+which shows the destination no more than the S3 key already shows the bucket. -->
 
 **BC-2.** The application must never transmit telemetry, usage data, crash reports,
 or any diagnostic information to any external server.
@@ -509,7 +558,7 @@ back to exactly the Stage 5 per-instance footprint this requirement originally a
 
 **NFR-ST-1.** The application must not crash on any reachable error path: network
 failures, corrupt or malformed data files, unexpected format variants, tile fetch
-failures, placefile parse errors, or configuration errors.
+failures, METAR or station-file decode errors, or configuration errors.
 
 **NFR-ST-2.** Panics are not acceptable on any code path that handles external data
 (network responses, decoded files, configuration input). All `unwrap()` and `expect()`
@@ -607,8 +656,9 @@ the authoritative definition of "done" for v1.0.
 - Bundled city labels with screen-space decluttering (resolved 2026-08-30, Q19 — Natural
   Earth 10m `populated_places`, provisional and known-sparse; see FR-MU-7 and
   [ADR-0028](adr/0028-city-labels.md))
-- GRLevelX placefile support (minimum viable subset — FR-PF-3)
-- User-configurable placefile URLs with polling
+- Surface observations from METAR (fixed AWC source, opt-in), with a user-extensible
+  station table (resolved 2026-11-27, Q26 — see §2.6 and
+  [ADR-0035](adr/0035-surface-observations.md))
 - Keyboard-driven product, sweep, and navigation controls
 - Bundled default color tables for all in-scope products
 - User-supplied color table support (resolved 2026-08-05, Q11 — GRLevelX `.pal` subset,
@@ -637,7 +687,8 @@ the authoritative definition of "done" for v1.0.
 - KDP, PHI, CFP in the display pipeline (Q8 — see FR-RP-3; ZDR/CC are in scope)
 - Storm-relative velocity (Q8 — see FR-RP-4)
 - Velocity dealiasing (Q9 — see FR-RP-5; resolved as deferred, with fold indicators)
-- Full GRLevelX placefile feature set beyond the minimum viable subset **[OPEN — Q6]**
+- GRLevelX placefiles, in any form (deferred 2026-11-27 — see FR-DA-7, FR-PF-1…6 and
+  [ADR-0034](adr/0034-placefiles-deferred.md); Q6 and Q21–Q24 closed with the feature)
 - Multi-site display (dual-panel, side-by-side comparison)
 - NEXRAD Level III product support
 - TDWR site support
@@ -671,7 +722,6 @@ of the relevant subsystem begins.
 | ID | Requirement | Blocked On |
 |---|---|---|
 | FR-DA-8 | Fallback NEXRAD data source behavior | Q14 |
-| FR-PF-4 | Full placefile feature scope for v1.0 | Q6 |
 | PL-3 | Distribution mechanism | Q12 |
 | PL-4 | Minimum system requirements | Q13 |
 

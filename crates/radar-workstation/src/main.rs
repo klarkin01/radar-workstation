@@ -103,8 +103,18 @@ fn main() -> ExitCode {
     // ADR-0033: launch backfill fills the ring behind the live volume, on
     // by default. `--headless` runs the same pipeline, so it backfills too.
     let backfill_volumes = retention_policy.backfill_volumes(cfg.history_backfill.unwrap_or(true));
-    let pipeline =
+    let mut pipeline =
         Pipeline::spawn(runtime.handle(), site, Arc::clone(&state), status_tx, cfg.poll_interval, backfill_volumes);
+
+    // ADR-0035 / design/surface-obs.md D-3, D-13: the surface-observation
+    // task — and its one connection, to aviationweather.gov — exists only
+    // when the config says `obs.enabled = true`, and only on the windowed
+    // path (headless draws nothing, so it fetches nothing).
+    let obs_enabled = cfg.obs_enabled.unwrap_or(false);
+    if obs_enabled && !args.headless {
+        let obs_cfg = radar_workstation::obs::task::TaskConfig::new(site, retention_policy.frames);
+        pipeline.spawn_obs(runtime.handle(), obs_cfg, Arc::clone(&state));
+    }
 
     let exit = if args.headless {
         // The one call Stage 2 left as a placeholder for the render loop —
@@ -159,6 +169,9 @@ fn run_render(
         product: cfg.view_product.unwrap_or(DisplayProduct::Reflectivity),
         show_highways: cfg.show_highways.unwrap_or(true),
         show_reference: cfg.show_reference.unwrap_or(true),
+        show_obs: cfg.show_obs.unwrap_or(true),
+        obs_enabled: cfg.obs_enabled.unwrap_or(false),
+        temperature_unit: cfg.obs_temperature_unit.unwrap_or_default(),
         // Headless never builds one: the timeline is a render-loop concept.
         timeline: render::timeline::Timeline::from_config(cfg),
     };
@@ -196,6 +209,9 @@ fn run_render(
         }
         if cfg.show_reference != Some(persisted.show_reference) {
             changes.push((config::VIEW_REFERENCE_KEY.to_string(), persisted.show_reference.to_string()));
+        }
+        if cfg.show_obs != Some(persisted.show_obs) {
+            changes.push((config::VIEW_OBS_KEY.to_string(), persisted.show_obs.to_string()));
         }
         // Only `loop_frames` is written back; the interval and dwell are
         // set-once preferences with no keys (D-13).

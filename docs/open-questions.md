@@ -15,11 +15,9 @@ None outstanding.
 
 ## Architecture — Resolve Before the Relevant Subsystem
 
-**Q6: What is the placefile format support scope?**
-GRLevelX placefile format support is planned. How complete does this implementation need
-to be at v1.0? The format has a broad feature set. Define a minimum viable subset that
-covers the most widely used placefiles (warnings, storm reports, METARs, lightning) and
-defer less common features.
+None outstanding. Q6 and Q21–Q24 (placefiles) were closed 2026-11-27 as deferred with the
+feature ([ADR-0034](adr/0034-placefiles-deferred.md)), and Q26 (surface observations) was
+resolved by [ADR-0035](adr/0035-surface-observations.md); all six are in "Resolved" below.
 
 ---
 
@@ -382,3 +380,55 @@ v1.0, which stays open for Part D:
   behavior without deleting any history.
 - **Does history survive a site change?** No. A frame's grids are polar grids around a
   specific site; `RadarState::reset` clears the ring.
+
+**Q6: What is the placefile format support scope?** — Closed 2026-11-27 by deferral
+([ADR-0034](adr/0034-placefiles-deferred.md)). Not answered. The question was: "GRLevelX
+placefile format support is planned. How complete does this implementation need to be at
+v1.0? The format has a broad feature set. Define a minimum viable subset that covers the
+most widely used placefiles (warnings, storm reports, METARs, lightning) and defer less
+common features." On 2026-09-03 it gained a fixed resolution method: freeze the subset
+from a measured directive-frequency histogram over a committed corpus of circulating
+placefiles. That corpus was never taken. Placefiles are deferred to post-v1.0; the parked
+design, with that method, is [`design/placefiles.md`](../design/placefiles.md). Its most-used
+content, surface observations, comes from Q26 instead.
+
+The four questions below were split out of Q6 on 2026-09-03. Until now they were recorded
+only in `CLAUDE.md` (design/surface-obs.md SO-08); they are written down here so that they
+are not lost, and closed with Q6.
+
+**Q21: What HTTP client fetches from arbitrary user-configured hosts?** — Closed
+2026-11-27 by deferral (ADR-0034). FR-DA-7/FR-PF-2 fetch from user-configured hosts, and
+nothing in the workspace could: `Host::parse` was deleted in Stage 5, and
+`S3Client::new(bucket: Bucket)` is the only constructor. ADR-0026's engine/policy split was
+deferred with tiles (ADR-0027) and was not actually deferrable while placefiles were in
+v1.0. With placefiles deferred, no client takes a hostname. The one new destination,
+`AWC_HOST`, is a `&'static str` like `Bucket`'s, behind the `session::Session` that
+`S3Client` now shares (ADR-0035 §1).
+
+**Q22: HTTP or HTTPS for placefiles?** — Closed 2026-11-27 by deferral (ADR-0034).
+FR-DA-7 said "HTTP or HTTPS"; ADR-0026 says HTTPS only, permanently, and `http-ingest`
+enforces it by type (`Connection<TlsStream<TcpStream>>`). That was a live contradiction. A
+tampered placefile draws authoritative-looking warning geometry over live radar, so it was
+not the tile threat model. It returns with placefiles. The local-file-only return path in
+ADR-0034 sidesteps it.
+
+**Q23: Placefile icons (`IconFile:`)?** — Closed 2026-11-27 by deferral (ADR-0034).
+`IconFile:` names an external PNG/GIF supplied by the placefile author, so FR-PF-3's
+"icons" minimum meant an image codec on an untrusted network path, the exact cost ADR-0027
+deferred tiles to avoid. Two of the three candidate answers amended FR-PF-3. Station plots,
+the main icon use, are drawn as vector shapes instead (ADR-0035 §7).
+
+**Q24: Plural placefile config keys, and does FR-PF-6's per-placefile enable/order
+persist?** — Closed 2026-11-27 by deferral (ADR-0034). ADR-0019 parked this on Stage 6 by
+name. It returns with placefiles. Surface observations need three ordinary scalar keys
+(`obs.enabled`, `obs.temperature_unit`, `view.obs`) and no new syntax.
+
+**Q26: What is the surface observation source and station table?** — Raised and resolved
+2026-11-27 by [ADR-0035](adr/0035-surface-observations.md)
+([`design/surface-obs.md`](../design/surface-obs.md)). One fixed HTTPS source, AWC's
+`/api/data/metar` in raw format, opt-in behind `obs.enabled` (default `false`) and decoded
+by owned code. Positions come from a station table that ships compiled in (7,738 METAR
+stations generated from AWC's own station cache, public domain) and merges with an
+optional operator file in the data directory through the same parser. AWC truncates
+silently at 400 entries. Batches of 40 ids, sized from 30 days of measured report rates,
+with a halving retry, keep the densest measured site at 8 requests per poll.

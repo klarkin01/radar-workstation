@@ -6,8 +6,9 @@ made here, see [PHILOSOPHY.md](../PHILOSOPHY.md).*
 
 > **Implementation status:** The current status is kept in one place, the root
 > [README.md](../../README.md#status), so this document does not repeat it. In short,
-> as of 2026-09-04, Stages 0–5 and Stage 6a Parts A–B are built. Placefiles (layer 7,
-> Stage 6) and the timeline (Stage 6a Part C) are not. Layer 2
+> as of 2026-11-27, Stages 0–5, Stage 6a Parts A–C and D1, and surface observations
+> (layer 7, Stage 6 as revised, ADR-0035) are built. Placefiles are deferred to post-v1.0
+> (ADR-0034). Layer 2
 > (terrain imagery tiles) is **deferred out of v1.0 entirely** (ADR-0027), so v1.0
 > ships a vector-only basemap.
 
@@ -19,7 +20,8 @@ made here, see [PHILOSOPHY.md](../PHILOSOPHY.md).*
 radar-workstation/
 ├── Cargo.toml                     ← workspace manifest (virtual, see ADR-0010)
 ├── crates/
-│   ├── radar-workstation/         ← application crate (binary)
+│   ├── radar-workstation/         ← application crate (binary); src/obs/ is the surface-observation
+│   │                                 decoder, station table, store and poll task — ADR-0035
 │   ├── nexrad-decoder/            ← decoder library crate
 │   ├── http-ingest/               ← workspace-local HTTP/1.1 client — ADR-0014
 │   └── fuzz-support/              ← dev-only seeded mutator for parser hardening tests
@@ -28,6 +30,7 @@ radar-workstation/
 │   ├── nexrad-inspect/            ← Python cross-validation scripts (MetPy-based)
 │   ├── nexrad-sample/             ← fetch/decode sample chunks from S3
 │   ├── nexrad-sites/              ← generate the bundled WSR-88D site table
+│   ├── obs-stations/              ← generate the built-in METAR station table — ADR-0035
 │   └── radar-viz/                 ← render a decoded scan to PNG for visual checks
 └── docs/
     ├── README.md                  ← documentation index
@@ -68,8 +71,8 @@ application starts, runs, and exits cleanly as a normal user process.
 | Language | Rust | Memory safety by construction, native performance, no GC, strong concurrency model. See ADR-0001. |
 | UI framework | egui | Immediate mode, pure Rust, GPU-accelerated, minimal overhead. Does not need to match OS widget style. See ADR-0002. |
 | GPU rendering | wgpu | Cross-platform Vulkan/OpenGL abstraction. Radar data rendered directly to GPU surface, bypassing egui's renderer. |
-| Async I/O | tokio | Non-blocking network I/O for radar data polling and placefile retrieval. Tile fetching is post-v1.0 (ADR-0027). |
-| HTTP client | Custom HTTP/1.1 implementation (`crates/http-ingest`) | Workspace-local; no third-party HTTP client. Purpose-built for the S3 acquisition path, with a compile-time host allowlist. See ADR-0014. |
+| Async I/O | tokio | Non-blocking network I/O for radar data polling and, when `obs.enabled`, surface-observation polling (ADR-0035). Tile fetching and placefiles are post-v1.0 (ADR-0027, ADR-0034). |
+| HTTP client | Custom HTTP/1.1 implementation (`crates/http-ingest`) | Workspace-local; no third-party HTTP client. Purpose-built for a closed, compile-time destination set: the two NEXRAD buckets (`S3Client`) and `aviationweather.gov` (`AwcClient`). No public item takes a hostname. See ADR-0014, as amended by ADR-0035. |
 | Data parallelism | rayon (deferred pending measurement — see ADR-0005's erratum) | `tokio::task::spawn_blocking` runs gridding and derived-product computation off the async runtime's workers today; rayon is the next lever if a future workload crosses the measured trigger. |
 | Map vector data | Baked overlay bundle | Natural Earth and Census TIGER/Line geometry plus Natural Earth city labels, baked at build time into a flat blob compiled into the binary. No runtime map API dependency, no shapefile parser. ~6.41 MB of bundle over 727,620 points; primary roads simplified at ε = 30 m, the rest at native density. See ADR-0006, ADR-0025, ADR-0028 and ADR-0029. |
 | Map imagery | Pluggable XYZ tile providers | **Deferred to post-v1.0 (ADR-0027).** USGS National Map by default; fetched on demand, cached to disk; optional and toggleable when built. v1.0 ships a vector-only basemap. |
@@ -85,15 +88,16 @@ selector, and status bar. Hosts the wgpu render surface as an embedded panel. Do
 render radar data directly — it delegates that entirely to the rendering subsystem.
 
 ### Rendering Subsystem (wgpu)
-Renders all geospatial content: map underlay, radar data, vector overlays, and placefile
-content. Operates as a custom wgpu render pass embedded within the egui frame. Reads from
+Renders all geospatial content: map underlay, radar data, vector overlays, and surface
+observation plots (egui shapes, layer 7). Operates as a custom wgpu render pass embedded within the egui frame. Reads from
 shared application state every frame. Never blocks on I/O or computation. See
 [rendering.md](rendering.md) for detail.
 
 ### Data Pipeline (tokio)
 Polls the Unidata AWS NEXRAD real-time chunk stream (ADR-0011) for new chunks and
-assembles them into volume scans (ADR-0012). Also responsible for placefile retrieval
-(Stage 6); map tile fetching is deferred to post-v1.0 (ADR-0027). All network I/O is non-blocking. The render loop is never waiting
+assembles them into volume scans (ADR-0012). When `obs.enabled` is set, also polls METAR
+surface observations from the one AWC host (ADR-0035); placefiles and map tile fetching
+are deferred to post-v1.0 (ADR-0034, ADR-0027). All network I/O is non-blocking. The render loop is never waiting
 on the data pipeline. See [data-flow.md](data-flow.md) for detail.
 
 The NEXRAD acquisition path (chunk discovery and fetch) speaks HTTP through
@@ -177,15 +181,18 @@ network connection.
 From bottom to top, as composited by the rendering subsystem each frame:
 
 1. Background (solid dark color; optional terrain imagery tiles are post-v1.0, ADR-0027)
-2. County boundaries
-3. State and country boundaries
-4. Major highways
-5. Radar data (polar grid, color-mapped to active product)
-6. Placefile overlays (warnings, storm reports, lightning, etc.)
-7. Radar site markers and labels
-8. City labels (bundled label data; screen-space declutter pass, drawn by egui at
-   `Order::Background` — see ADR-0028)
-9. egui UI chrome (drawn last, on top of everything)
+2. Radar data (polar grid, color-mapped to active product)
+3. County boundaries, state and country boundaries, major highways — over the radar
+   (ADR-0032), then range rings and spokes
+4. Surface observation station plots (ADR-0035; placefiles, which held this slot, are
+   deferred by ADR-0034)
+5. Radar site markers and labels
+6. City labels (bundled label data; one screen-space declutter pass with the site labels
+   and station plots, drawn by egui at `Order::Background` — see ADR-0028, ADR-0035)
+7. egui UI chrome (drawn last, on top of everything)
+
+[rendering.md](rendering.md#layer-rendering-order) holds the authoritative numbered table
+(FR-DR-3's layers 1–10).
 
 ---
 

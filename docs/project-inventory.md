@@ -35,6 +35,12 @@ design, or estimate effort in hours.
 > retention. Part C (the timeline) is next. "Stage 6" in this document still means
 > placefiles. `docs/plans/stage-6a-checkpoint.md` is the current ordering of the work.
 >
+> **Extended 2026-11-27, Stage 6 revised.** Stage 6a Parts C and D1 are complete.
+> **"Stage 6" no longer means placefiles**: they are deferred to post-v1.0
+> ([ADR-0034](adr/0034-placefiles-deferred.md)), and Stage 6 is surface observations
+> from METAR ([ADR-0035](adr/0035-surface-observations.md), `design/surface-obs.md`),
+> built. Item 23 below is superseded accordingly.
+>
 > This document's numbers (test counts, LOC, package counts,
 > open-question counts) reflect the `668b1ca` snapshot and are not re-audited here; each
 > plan's own Results section is the current source of truth for its stage, the same
@@ -352,9 +358,12 @@ deferred items are identified by name, not by number.) v1.0's basemap is vector-
 unimplemented; ADR-0027 §2 records the codec answer, and the corpus its measurements were
 taken against lives at `crates/radar-workstation/tests/fixtures/tiles/`.
 
-### Stage 6 — Placefiles
-23. **Answer Q6**, then implement the GRLevelX parser, per-placefile polling, ordering,
-    toggling, and fetch-failure tolerance (FR-PF-1…6).
+### Stage 6 — Placefiles *(superseded 2026-11-27: deferred by ADR-0034; Stage 6 is surface observations, ADR-0035)*
+23. ~~**Answer Q6**, then implement the GRLevelX parser, per-placefile polling, ordering,
+    toggling, and fetch-failure tolerance (FR-PF-1…6).~~ Placefiles and Q6 are deferred to
+    post-v1.0. In their place: surface observations from one fixed AWC host, an owned
+    METAR decoder, a built-in station table with an operator override, and station plots
+    (FR-SO-1…6), built per `design/surface-obs.md`.
 
 ### Stage 7 — Site switching and multi-instance
 24. **Runtime site change** (FR-DA-4, FR-SS-2, FR-SS-3) against the < 5 s target.

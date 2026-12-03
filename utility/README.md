@@ -27,6 +27,7 @@ session's purpose.
 | `nexrad-sample/` (Rust) | Fetch (`fetch-sample`) and decode (`decode-sample`) NEXRAD chunk files from S3 for manual inspection |
 | `radar-viz/` (Rust) | Render a decoded volume scan to a PNG PPI image for visual verification — see its own README |
 | `nexrad-sites/generate.py` | Generate `crates/radar-workstation/src/sites_generated.rs` (the bundled WSR-88D site table) from `nexrad-sites/data/nexrad-stations.txt` |
+| `obs-stations/generate.py` | Generate `crates/radar-workstation/src/obs/stations.txt` (the built-in surface-observation station table, ADR-0035) from AWC's `stations.cache.json.gz`; standard library only, run with `python3 -I`. See the script's docstring for the download command |
 | `map-bake/bake.py` | Generate `crates/radar-workstation/src/overlay/overlay.bin` and `bundle.manifest.txt` (the map underlay bundle: counties, states/provinces, coastline, primary roads, city labels) from five shapefile sources |
 
 ---

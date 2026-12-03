@@ -73,6 +73,10 @@ pub struct ViewState {
     /// `show_reference`, this has no effect on the reference geometry pass
     /// — it gates `render::overlay::OverlayRenderer::draw`'s roads layer.
     pub show_highways: bool,
+    /// Layer 7 (surface observation plots) display toggle, the `O` key
+    /// (design/surface-obs.md D-3). Display only — fetching is decided by
+    /// `obs.enabled` alone.
+    pub show_obs: bool,
 }
 
 impl ViewState {
@@ -87,6 +91,7 @@ impl ViewState {
             timeline,
             show_reference: true,
             show_highways: true,
+            show_obs: true,
         }
     }
 

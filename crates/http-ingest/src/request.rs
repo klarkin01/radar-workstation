@@ -39,6 +39,38 @@ pub fn object_path(key: &str) -> Result<String, Error> {
     Ok(format!("/{}", encode_path(key)?))
 }
 
+/// Most station ids one METAR request may carry. AWC answers at most 400
+/// entries per request, and the caller sizes batches against that
+/// (design/surface-obs.md D-6); this is a sanity bound on the request line,
+/// not the batching rule.
+pub const MAX_METAR_IDS: usize = 400;
+/// Most hours of history one METAR request may ask for.
+pub const MAX_METAR_HOURS: u8 = 24;
+
+/// A METAR station id: 3–6 characters of `[A-Z0-9]`. Checked again here,
+/// although the station table already enforces it, so nothing that is not
+/// a station id can reach the request line however this is called.
+fn is_station_id(id: &str) -> bool {
+    (3..=6).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+}
+
+/// Builds the path+query for `GET /api/data/metar?ids=…&format=raw&hours=N`
+/// — the only request `AwcClient` can make. The commas between ids are
+/// percent-encoded (`%2C`), which AWC accepts (§13.1).
+pub fn metar_query(ids: &[&str], hours: u8) -> Result<String, Error> {
+    if ids.is_empty() || ids.len() > MAX_METAR_IDS {
+        return Err(Error::InvalidInput("METAR request needs 1..=400 station ids"));
+    }
+    if !(1..=MAX_METAR_HOURS).contains(&hours) {
+        return Err(Error::InvalidInput("METAR request hours out of range"));
+    }
+    if !ids.iter().all(|id| is_station_id(id)) {
+        return Err(Error::InvalidInput("not a station id"));
+    }
+    let joined = ids.join(",");
+    Ok(format!("/api/data/metar?ids={}&format=raw&hours={hours}", encode_query_value(&joined)?))
+}
+
 /// Serializes a full HTTP/1.1 GET request. `path_and_query` must already be
 /// percent-encoded (see [`list_query`] / [`object_path`]).
 pub fn format_request(host: &str, path_and_query: &str) -> Vec<u8> {
@@ -136,6 +168,29 @@ mod tests {
         let text = String::from_utf8(bytes).unwrap();
         assert_eq!(text.matches("Host:").count(), 1);
         assert!(text.contains("Connection: keep-alive\r\n"));
+    }
+
+    #[test]
+    fn metar_query_golden_request() {
+        let pq = metar_query(&["KDOV", "KILG", "KGED"], 3).unwrap();
+        assert_eq!(pq, "/api/data/metar?ids=KDOV%2CKILG%2CKGED&format=raw&hours=3");
+        let bytes = format_request("aviationweather.gov", &pq);
+        let text = String::from_utf8(bytes).unwrap();
+        assert!(text.starts_with("GET /api/data/metar?ids=KDOV%2CKILG%2CKGED&format=raw&hours=3 HTTP/1.1\r\n"));
+        assert!(text.contains("Host: aviationweather.gov\r\n"));
+        assert!(!text.to_ascii_lowercase().contains("accept-encoding"));
+    }
+
+    #[test]
+    fn metar_query_rejects_anything_but_station_ids() {
+        for bad in ["kdov", "KD", "KDOVXYZ", "KD V", "KD,V", "K&V", "KDOV\r\n", ""] {
+            assert!(matches!(metar_query(&[bad], 1), Err(Error::InvalidInput(_))), "{bad:?}");
+        }
+        assert!(metar_query(&[], 1).is_err(), "no ids");
+        assert!(metar_query(&["KDOV"; MAX_METAR_IDS + 1], 1).is_err(), "too many ids");
+        assert!(metar_query(&["KDOV"], 0).is_err());
+        assert!(metar_query(&["KDOV"], MAX_METAR_HOURS + 1).is_err());
+        assert!(metar_query(&["KDOV", "7A1", "EGLL"], MAX_METAR_HOURS).is_ok());
     }
 
     #[test]

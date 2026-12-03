@@ -261,14 +261,17 @@ fn user_palette_path(product: DisplayProduct) -> Option<PathBuf> {
     crate::paths::data_dir().map(|dir| dir.join("palettes").join(format!("{product}.pal")))
 }
 
+/// A `.pal` file is a few kB; anything past this is not a colour table.
+const MAX_USER_PALETTE_BYTES: u64 = 1024 * 1024;
+
 /// `None` for "use the bundled default" — either no user override exists
 /// (the common case, silent, matching `config::load`'s missing-file
-/// treatment) or the file couldn't be read (reported).
+/// treatment) or the file couldn't be read (reported). Shares
+/// `paths::read_optional_text` with the station table (DRY).
 fn read_user_palette(product: DisplayProduct, events: &mut Vec<Event>) -> Option<String> {
     let path = user_palette_path(product)?;
-    match std::fs::read_to_string(&path) {
-        Ok(text) => Some(text),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+    match crate::paths::read_optional_text(&path, MAX_USER_PALETTE_BYTES) {
+        Ok(found) => found.map(|(text, _truncated)| text),
         Err(e) => {
             events.push(Event::UserPaletteUnreadable {
                 product,
