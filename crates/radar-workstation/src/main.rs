@@ -11,20 +11,6 @@ mod cli;
 mod headless;
 mod render;
 
-/// Tokio worker threads (S2-c §4.4). This stage's ingest workload is one
-/// poll every ~5 s, one BZ2 decompression per chunk, and one decode — not a
-/// throughput problem. The default (one worker per core) would allocate
-/// eight-plus threads per instance against NFR-P-1's four-simultaneous-
-/// instances requirement and "Lightweight by Design".
-///
-/// Re-measured at Stage 4 (S4-W1 §4.2) with the winit/wgpu render loop
-/// competing for cores: the render loop runs on the **main** thread (winit
-/// takes it), `Gpu::new` is the only place it blocks on the tokio runtime,
-/// and steady-state rendering does no async work at all — so 2 ingest
-/// workers plus the main render thread is still the right shape. rayon
-/// remains deferred (ADR-0005 erratum; S3-f).
-const RUNTIME_WORKER_THREADS: usize = 2;
-
 fn main() -> ExitCode {
     let args = match cli::parse(std::env::args_os()) {
         cli::ParseOutcome::Help => {
@@ -72,27 +58,9 @@ fn main() -> ExitCode {
 
     println!("Radar Workstation v{} starting — site {} ({})", env!("CARGO_PKG_VERSION"), site.id, site.name);
 
-    // Deliberately not `#[tokio::main]` (S2-c): Stage 4's winit event loop
-    // takes over the main thread and, on some platforms, never gives it
-    // back. The runtime is built explicitly and its handle moved into the
-    // render app so `Pipeline::shutdown` can still be awaited on the way out.
-    let runtime = match tokio::runtime::Builder::new_multi_thread()
-        .enable_io()
-        .enable_time()
-        .worker_threads(RUNTIME_WORKER_THREADS)
-        .thread_name("rw-io")
-        .build()
-    {
-        Ok(rt) => rt,
-        Err(e) => {
-            eprintln!("radar-workstation: failed to start async runtime: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-
     let retention_policy = retention_policy_from_config(&cfg);
-    let (status_tx, status_rx) = tokio::sync::watch::channel(IngestStatus::default());
-    let state = Arc::new(AppState::new(site, status_rx, retention_policy));
+    let (status, status_reader) = radar_workstation::rt::watch(IngestStatus::default());
+    let state = Arc::new(AppState::new(site, status_reader, retention_policy));
     // Anything config::load found wrong with the file (a bad line, an
     // unknown site, a clamped interval) is reported now that there's an
     // AppState to report it into — config loading itself never fails.
@@ -103,8 +71,12 @@ fn main() -> ExitCode {
     // ADR-0033: launch backfill fills the ring behind the live volume, on
     // by default. `--headless` runs the same pipeline, so it backfills too.
     let backfill_volumes = retention_policy.backfill_volumes(cfg.history_backfill.unwrap_or(true));
-    let mut pipeline =
-        Pipeline::spawn(runtime.handle(), site, Arc::clone(&state), status_tx, cfg.poll_interval, backfill_volumes);
+    // The render loop takes the main thread (winit, S2-c); the pipeline's
+    // units run on their own threads (`pipeline` module doc).
+    let mut pipeline = match Pipeline::spawn(site, Arc::clone(&state), status, cfg.poll_interval, backfill_volumes) {
+        Ok(pipeline) => pipeline,
+        Err(e) => return pipeline_failed(&e),
+    };
 
     // ADR-0035 / design/surface-obs.md D-3, D-13: the surface-observation
     // task — and its one connection, to aviationweather.gov — exists only
@@ -113,7 +85,10 @@ fn main() -> ExitCode {
     let obs_enabled = cfg.obs_enabled.unwrap_or(false);
     if obs_enabled && !args.headless {
         let obs_cfg = radar_workstation::obs::task::TaskConfig::new(site, retention_policy.frames);
-        pipeline.spawn_obs(runtime.handle(), obs_cfg, Arc::clone(&state));
+        if let Err(e) = pipeline.spawn_obs(obs_cfg, Arc::clone(&state)) {
+            pipeline.shutdown();
+            return pipeline_failed(&e);
+        }
     }
 
     let exit = if args.headless {
@@ -122,11 +97,18 @@ fn main() -> ExitCode {
         headless::run(&state, retention_policy);
         ExitCode::SUCCESS
     } else {
-        run_render(Arc::clone(&state), site, runtime.handle().clone(), &cfg, config_path.as_deref())
+        run_render(Arc::clone(&state), site, &cfg, config_path.as_deref())
     };
 
-    runtime.block_on(pipeline.shutdown());
+    pipeline.shutdown();
     exit
+}
+
+/// A pipeline thread could not be started: nothing would ever be fetched,
+/// so the workstation does not run at all.
+fn pipeline_failed(e: &std::io::Error) -> ExitCode {
+    eprintln!("radar-workstation: failed to start the data pipeline: {e}");
+    ExitCode::FAILURE
 }
 
 /// Builds the operator's retention policy (ADR-0030, FR-DA-10) from the two
@@ -157,7 +139,6 @@ fn retention_policy_from_config(cfg: &config::Config) -> RetentionPolicy {
 fn run_render(
     state: Arc<AppState>,
     site: &'static radar_workstation::sites::Site,
-    handle: tokio::runtime::Handle,
     cfg: &config::Config,
     config_path: Option<&std::path::Path>,
 ) -> ExitCode {
@@ -176,7 +157,7 @@ fn run_render(
         timeline: render::timeline::Timeline::from_config(cfg),
     };
 
-    let persisted = match render::run(state, site, handle, initial) {
+    let persisted = match render::run(state, site, initial) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("radar-workstation: {e}");

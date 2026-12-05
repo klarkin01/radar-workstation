@@ -1,17 +1,19 @@
 use std::collections::HashSet;
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use quick_xml::events::Event;
 use quick_xml::Reader;
-use tokio::sync::{mpsc, watch};
 
 use crate::chunk::ChunkKind;
+use crate::rt::{self, Shutdown};
 use crate::state::AppState;
 
 use super::backfill::{AnchorSlot, BackfillStatus, ColdStart};
+use super::store::ChunkStore;
 use super::volume_seq::{self, VolumeSeq, VolumeWindow};
-use super::ChunkEnvelope;
+use super::{ChunkEnvelope, ChunkSink};
 
 pub const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(5);
 
@@ -87,11 +89,15 @@ impl From<&PollError> for IngestErrorKind {
     fn from(e: &PollError) -> Self {
         match e {
             PollError::Http(http_ingest::Error::Http { status }) => Self::Http { status: *status },
+            // An abort is only ever seen during shutdown, and DEC-13 keeps
+            // it out of the status; named here so it never reads as a
+            // protocol fault if one does surface.
             PollError::Http(
                 http_ingest::Error::Connect(_)
                 | http_ingest::Error::Tls(_)
                 | http_ingest::Error::Timeout { .. }
-                | http_ingest::Error::Closed,
+                | http_ingest::Error::Closed
+                | http_ingest::Error::Aborted,
             ) => Self::Network,
             PollError::Http(_) => Self::Protocol,
             PollError::Xml(_) => Self::MalformedListing,
@@ -99,10 +105,10 @@ impl From<&PollError> for IngestErrorKind {
     }
 }
 
-/// The poller's current health, as a `watch` channel value (S1-W3b, FR-DA-5).
-/// `watch` rather than `mpsc`: a status bar wants the *latest* status every
-/// frame, not a queue of every transition, and a `watch` receiver cannot
-/// apply backpressure to the poller if nothing is reading it.
+/// The poller's current health, as an [`rt::watch`] value (S1-W3b, FR-DA-5).
+/// A watch rather than a queue: a status bar wants the *latest* status every
+/// frame, not a queue of every transition, and a watch reader cannot apply
+/// backpressure to the poller if nothing is reading it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IngestState {
     Polling,
@@ -129,10 +135,17 @@ pub struct IngestStatus {
     /// (plan §2.3).
     pub current_volume: Option<VolumeSeq>,
     /// Launch backfill's progress (ADR-0033). Written by the backfill task,
-    /// not the poller — both publish into this one channel with
-    /// `send_modify`, each touching only its own fields.
+    /// not the poller — both publish into this one watch with
+    /// [`rt::Publisher::modify`], each touching only its own fields.
     pub backfill: BackfillStatus,
 }
+
+/// Writes [`IngestStatus`]. One is created up front and cloned into every
+/// ingest unit and every restart of one, so `AppState`'s reader outlives them
+/// all.
+pub type StatusPublisher = rt::Publisher<IngestStatus>;
+/// Reads [`IngestStatus`]; `AppState` holds one (FR-DA-5).
+pub type StatusReader = rt::Reader<IngestStatus>;
 
 impl Default for IngestStatus {
     fn default() -> Self {
@@ -161,9 +174,13 @@ impl Default for IngestStatus {
 /// `CommonPrefixes` (`list_volume_folders`), and only uses lexical `start-after`
 /// ordering *within* one volume's directory, where the fixed-width
 /// `<timestamp>-<n>-<kind>` names do sort chronologically.
-pub struct S3Poller {
+///
+/// Each chunk goes to the [`ChunkSink`] as soon as its GET returns, and the
+/// `start-after` cursor moves past a key only once that key has been fed, so
+/// a failed poll resumes at the key that failed (`poll_once`).
+pub struct S3Poller<S: ChunkStore = http_ingest::S3Client> {
     site_id: String,
-    client: http_ingest::S3Client,
+    client: S,
     /// The volume-sequence directory currently being drained. `None` only
     /// before the first poll resolves it (cold path). Separate from
     /// `last_completed_volume` so neither has to serve double duty (plan §2.3).
@@ -186,7 +203,7 @@ pub struct S3Poller {
     seen_any_key_in_current_volume: bool,
     /// Consecutive `poll_once` failures. Reset to 0 on any success.
     consecutive_errors: u32,
-    status_tx: watch::Sender<IngestStatus>,
+    status: StatusPublisher,
     /// Where the cold start's listing and anchor go for launch backfill
     /// (ADR-0033). `None` when backfill is off.
     anchor_slot: Option<Arc<AnchorSlot>>,
@@ -196,16 +213,16 @@ pub struct S3Poller {
     pending_cold_start: Option<ColdStart>,
 }
 
-impl S3Poller {
-    /// `status_tx` is external, not owned/created here (S2-W2) — `AppState`
-    /// holds a `watch::Receiver<IngestStatus>` (FR-DA-5) that must survive
-    /// across pipeline restarts, but a panicking `S3Poller` does not: the
-    /// supervisor (`pipeline::supervise`) rebuilds a fresh `S3Poller` on
-    /// every restart, and every one of those must publish into the *same*
-    /// long-lived channel for `AppState`'s receiver to keep working.
-    /// `watch::Sender` is cheaply `Clone`, so callers hand each new poller
-    /// a clone of one sender created once, up front.
-    pub fn new(site_id: impl Into<String>, client: http_ingest::S3Client, status_tx: watch::Sender<IngestStatus>) -> Self {
+impl<S: ChunkStore> S3Poller<S> {
+    /// `status` is external, not owned/created here (S2-W2) — `AppState`
+    /// holds a [`StatusReader`] (FR-DA-5) that must survive across pipeline
+    /// restarts, but a panicking `S3Poller` does not: the supervisor
+    /// (`pipeline::supervise`) rebuilds a fresh `S3Poller` on every restart,
+    /// and every one of those must publish into the *same* long-lived watch
+    /// for `AppState`'s reader to keep working. [`StatusPublisher`] is
+    /// cheaply `Clone`, so callers hand each new poller a clone of one
+    /// publisher created once, up front.
+    pub fn new(site_id: impl Into<String>, client: S, status: StatusPublisher) -> Self {
         Self {
             site_id: site_id.into(),
             client,
@@ -215,7 +232,7 @@ impl S3Poller {
             consecutive_empty_polls: 0,
             seen_any_key_in_current_volume: false,
             consecutive_errors: 0,
-            status_tx,
+            status,
             anchor_slot: None,
             pending_cold_start: None,
         }
@@ -229,44 +246,40 @@ impl S3Poller {
         self
     }
 
-    /// Runs the polling loop, sending each new chunk over `tx` and
-    /// publishing health updates to the receiver from [`Self::status`].
-    /// Returns when `tx` is closed (receiver dropped) or `shutdown`
-    /// publishes `true` (S2-W2 §4.2) — checked promptly via `select!`
-    /// rather than only at the next poll interval boundary, so shutdown is
-    /// deterministic instead of lazy. Errors are classified and published
-    /// rather than causing the loop to exit; it never stops on its own.
-    pub async fn run(
-        mut self,
-        tx: mpsc::Sender<ChunkEnvelope>,
-        app_state: std::sync::Arc<AppState>,
-        mut shutdown: watch::Receiver<bool>,
-        poll_interval: Duration,
-    ) {
-        let mut interval = tokio::time::interval(poll_interval);
+    /// Runs the polling loop, handing each new chunk to `sink` on this
+    /// thread and publishing health updates to [`StatusPublisher`]. Returns
+    /// when `sink` breaks or `shutdown` is set: the sleep between polls
+    /// waits on the shutdown signal itself, and a request in flight is ended
+    /// by the client's abort handle, which `Pipeline::shutdown` aborts.
+    /// Errors are classified and published rather than causing the loop to
+    /// exit, except one seen during shutdown, which is not a fault and is not
+    /// reported (DEC-13). It never stops on its own.
+    ///
+    /// Polls are `poll_interval` apart, start to start ([`next_poll`],
+    /// DEC-14).
+    pub fn run(mut self, app_state: &AppState, shutdown: &Shutdown, poll_interval: Duration, sink: &mut impl ChunkSink) {
+        let mut scheduled = Instant::now();
         loop {
-            tokio::select! {
-                _ = interval.tick() => {}
-                _ = shutdown.wait_for(|s| *s) => return,
+            if shutdown.sleep_until(scheduled).is_none() {
+                return;
             }
-            match self.poll_once(&app_state).await {
-                Ok(envelopes) => {
+            match self.poll_once(app_state, sink) {
+                Ok(flow) => {
                     self.consecutive_errors = 0;
                     let current_volume = self.last_completed_volume;
-                    self.status_tx.send_modify(|s| {
+                    self.status.modify(|s| {
                         s.state = IngestState::Polling;
                         s.last_success = Some(Instant::now());
                         s.current_volume = current_volume;
                     });
-                    for envelope in envelopes {
-                        if tx.send(envelope).await.is_err() {
-                            return;
-                        }
+                    if flow.is_break() {
+                        return;
                     }
                     if let (Some(slot), Some(cold_start)) = (&self.anchor_slot, self.pending_cold_start.take()) {
                         slot.publish(cold_start);
                     }
                 }
+                Err(_) if shutdown.is_set() => return,
                 Err(e) => {
                     self.consecutive_errors += 1;
                     let kind = IngestErrorKind::from(&e);
@@ -275,23 +288,29 @@ impl S3Poller {
                     } else {
                         IngestState::Retrying { attempts: self.consecutive_errors }
                     };
-                    self.status_tx.send_modify(|s| {
+                    self.status.modify(|s| {
                         s.state = ingest_state;
                         s.last_error = Some(kind);
                     });
                     app_state.report(crate::event::Event::PollFailed(e));
                 }
             }
+            let now = Instant::now();
+            sink.idle(now);
+            scheduled = next_poll(scheduled, poll_interval, now);
         }
     }
 
-    async fn poll_once(&mut self, app_state: &AppState) -> Result<Vec<ChunkEnvelope>, PollError> {
+    /// One poll: list what is new in the target volume and hand each chunk
+    /// to `sink` as soon as its GET returns (DEC-1 of
+    /// `design/first-render-latency-plan.md`). `Break` when the sink broke.
+    fn poll_once(&mut self, app_state: &AppState, sink: &mut impl ChunkSink) -> Result<ControlFlow<()>, PollError> {
         let prefix = format!("{}/", self.site_id);
 
         let target = match self.target {
             Some(t) => t,
             None => {
-                let folders = list_volume_folders(&mut self.client, app_state, &prefix).await?;
+                let folders = list_volume_folders(&mut self.client, app_state, &prefix)?;
                 self.report_ambiguity(app_state, &folders);
                 // Cold start: anchor to the newest retained volume (partial,
                 // and therefore the lowest-latency choice) so the first
@@ -310,38 +329,52 @@ impl S3Poller {
         let volume_prefix = format!("{prefix}{target}/");
 
         let start_after = self.last_seen_key.clone();
-        let (keys, _pages) = list_all_keys_after(&mut self.client, &volume_prefix, start_after.as_deref()).await?;
+        let (keys, _pages) = list_all_keys_after(&mut self.client, &volume_prefix, start_after.as_deref())?;
 
         if keys.is_empty() {
             self.consecutive_empty_polls += 1;
-            self.apply_recovery(app_state, &prefix, target).await?;
-            return Ok(vec![]);
+            self.apply_recovery(app_state, &prefix, target)?;
+            return Ok(ControlFlow::Continue(()));
         }
 
         self.consecutive_empty_polls = 0;
         self.seen_any_key_in_current_volume = true;
 
-        // last_seen_key and last_completed_volume only advance once every
-        // fetch in the batch has succeeded, so a transient fetch failure
-        // causes the whole batch to be retried on the next poll rather than
-        // silently skipping chunks whose keys were already passed: the `?`
-        // aborts before either assignment below.
-        let (envelopes, saw_end) = fetch_keys(&mut self.client, app_state, &keys).await?;
-
-        self.last_seen_key = keys.into_iter().next_back();
-        if saw_end {
-            // Volume complete: move on to the next volume-sequence directory
-            // next poll — `succ` rolls `999 → 1`. If that directory never
-            // appears (an RDA restart skips sequence numbers, as observed
-            // live) apply_recovery's re-anchor path (S1-W3a) is what keeps
-            // the poller from stalling on a directory that will never exist.
-            self.last_completed_volume = Some(target);
-            self.target = Some(target.succ());
-            self.last_seen_key = None;
-            self.seen_any_key_in_current_volume = false;
+        // Each chunk goes to the sink as soon as it is fetched, and
+        // last_seen_key moves past a key only once that key has been fed (or,
+        // for an unknown suffix, skipped). A fetch failure at key k leaves the
+        // keys before k fed and the cursor past them, so the next poll resumes
+        // at k: no chunk is fed twice and none is skipped, and the chunks
+        // already in hand are not refetched. The `?` returns before the cursor
+        // moves past k.
+        for key in keys {
+            let Some(envelope) = fetch_key(&mut self.client, app_state, &key)? else {
+                self.last_seen_key = Some(key);
+                continue;
+            };
+            let is_end = envelope.kind == ChunkKind::End;
+            let flow = sink.chunk(envelope);
+            self.last_seen_key = Some(key);
+            if is_end {
+                // Volume complete: move on to the next volume-sequence
+                // directory next poll — `succ` rolls `999 → 1`. If that
+                // directory never appears (an RDA restart skips sequence
+                // numbers, as observed live) apply_recovery's re-anchor path
+                // (S1-W3a) is what keeps the poller from stalling on a
+                // directory that will never exist. Nothing after the `-E` in
+                // this listing belongs to the volume, so stop here.
+                self.last_completed_volume = Some(target);
+                self.target = Some(target.succ());
+                self.last_seen_key = None;
+                self.seen_any_key_in_current_volume = false;
+                return Ok(flow);
+            }
+            if flow.is_break() {
+                return Ok(flow);
+            }
         }
 
-        Ok(envelopes)
+        Ok(ControlFlow::Continue(()))
     }
 
     /// Skipped-volume and stuck-mid-volume recovery (S1-W3a). Called only
@@ -351,7 +384,7 @@ impl S3Poller {
     /// `REANCHOR_EMPTY_POLLS` have passed with no key seen at all for
     /// `target_volume` — and throttles back to checking again only every
     /// `REANCHOR_EMPTY_POLLS` polls thereafter, not on every poll.
-    async fn apply_recovery(
+    fn apply_recovery(
         &mut self,
         app_state: &AppState,
         prefix: &str,
@@ -366,7 +399,7 @@ impl S3Poller {
         let should_relist = !poll_state.seen_any_key_in_current_volume
             && poll_state.consecutive_empty_polls >= REANCHOR_EMPTY_POLLS;
         let listing = if should_relist {
-            let folders = list_volume_folders(&mut self.client, app_state, prefix).await?;
+            let folders = list_volume_folders(&mut self.client, app_state, prefix)?;
             self.report_ambiguity(app_state, &folders);
             Some(folders)
         } else {
@@ -411,7 +444,7 @@ impl S3Poller {
     /// move (today's code republishes `new_target - 1` for a volume that was
     /// never delivered).
     fn begin_recovery_at(&mut self, new_target: VolumeSeq) {
-        self.status_tx.send_modify(|s| s.state = IngestState::ReAnchoring);
+        self.status.modify(|s| s.state = IngestState::ReAnchoring);
         self.target = Some(new_target);
         self.last_seen_key = None;
         self.consecutive_empty_polls = 0;
@@ -441,8 +474,8 @@ impl S3Poller {
 /// is `CommonPrefixes` rather than a flat, potentially enormous object listing.
 /// Free, not a method, so launch backfill (ADR-0033) shares it on its own
 /// client rather than a copy of it.
-pub(super) async fn list_volume_folders(
-    client: &mut http_ingest::S3Client,
+pub(super) fn list_volume_folders<S: ChunkStore>(
+    client: &mut S,
     app_state: &AppState,
     prefix: &str,
 ) -> Result<Vec<VolumeSeq>, PollError> {
@@ -452,7 +485,6 @@ pub(super) async fn list_volume_folders(
     loop {
         let body = client
             .list_prefix(prefix, None, continuation_token.as_deref(), Some("/"))
-            .await
             .map_err(PollError::Http)?;
 
         let page = parse_list_xml(&body)?;
@@ -483,8 +515,8 @@ pub(super) async fn list_volume_folders(
 /// Returns the collected keys plus the number of S3 list pages fetched — the
 /// page count is measurement instrumentation for the W1 cold-start timing
 /// harness (see `mod tests`), not needed by `poll_once` itself.
-pub(super) async fn list_all_keys_after(
-    client: &mut http_ingest::S3Client,
+pub(super) fn list_all_keys_after<S: ChunkStore>(
+    client: &mut S,
     prefix: &str,
     start_after: Option<&str>,
 ) -> Result<(Vec<String>, usize), PollError> {
@@ -504,7 +536,6 @@ pub(super) async fn list_all_keys_after(
                 continuation_token.as_deref(),
                 None,
             )
-            .await
             .map_err(PollError::Http)?;
         pages += 1;
 
@@ -521,29 +552,30 @@ pub(super) async fn list_all_keys_after(
     Ok((all_keys, pages))
 }
 
-/// Fetches `keys` in order, one at a time, and reports any whose suffix is
-/// not a known chunk kind (skipped, not fetched). Returns the envelopes and
-/// whether an `-E` chunk was among them. Sequential by design (ADR-0014:
-/// the http-ingest client serializes requests on a single connection, no
-/// connection pool); the first failure aborts the whole batch. Shared by
-/// the live poller and launch backfill (ADR-0033).
-pub(super) async fn fetch_keys(
-    client: &mut http_ingest::S3Client,
+/// Fetches one key. `Ok(None)` for a key whose suffix is not a known chunk
+/// kind: reported once as `UnrecognizedKeySuffix` and not fetched. Whether
+/// the chunk was an `-E` is the caller's to read from `envelope.kind`. The
+/// one-key fetch shared by the live poller and launch backfill (ADR-0033).
+pub(super) fn fetch_key<S: ChunkStore>(
+    client: &mut S,
     app_state: &AppState,
-    keys: &[String],
-) -> Result<(Vec<ChunkEnvelope>, bool), PollError> {
-    let mut envelopes = Vec::with_capacity(keys.len());
-    let mut saw_end = false;
-    for key in keys {
-        let Some(kind) = chunk_kind_from_key(key) else {
-            app_state.report(crate::event::Event::UnrecognizedKeySuffix { key: key.clone() });
-            continue;
-        };
-        let raw_bytes = client.get_object(key).await.map_err(PollError::Http)?;
-        saw_end |= kind == ChunkKind::End;
-        envelopes.push(ChunkEnvelope { kind, raw_bytes });
-    }
-    Ok((envelopes, saw_end))
+    key: &str,
+) -> Result<Option<ChunkEnvelope>, PollError> {
+    let Some(kind) = chunk_kind_from_key(key) else {
+        app_state.report(crate::event::Event::UnrecognizedKeySuffix { key: key.to_owned() });
+        return Ok(None);
+    };
+    let raw_bytes = client.get_object(key).map_err(PollError::Http)?;
+    Ok(Some(ChunkEnvelope { kind, raw_bytes }))
+}
+
+/// When the poll after one scheduled for `scheduled` starts (DEC-14):
+/// `poll_interval` after it, start to start, or `now` if that has already
+/// passed. A poll that overran its slot, or a stall, is followed by one poll
+/// at once and then the cadence resumes from there: missed polls are never
+/// made up in a burst, since each poll fetches everything new anyway.
+fn next_poll(scheduled: Instant, poll_interval: Duration, now: Instant) -> Instant {
+    (scheduled + poll_interval).max(now)
 }
 
 /// The volume directory a cold start should begin draining: the newest
@@ -771,17 +803,8 @@ mod tests {
 
     use super::*;
 
-    /// A throwaway `AppState` for tests that exercise `S3Poller`'s private
-    /// methods directly and need something to report events into but don't
-    /// otherwise care about its contents.
-    fn test_app_state() -> AppState {
-        let (_tx, rx) = tokio::sync::watch::channel(IngestStatus::default());
-        AppState::new(
-            crate::sites::by_id("KDOX").expect("KDOX in bundled table"),
-            rx,
-            crate::state::RetentionPolicy::default(),
-        )
-    }
+    use crate::state::RetentionPolicy;
+    use crate::test_support::app_state_with;
 
     #[test]
     fn chunk_kind_from_known_suffixes() {
@@ -1024,9 +1047,9 @@ mod tests {
     #[test]
     fn new_poller_publishes_default_polling_status() {
         let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
-        let (status_tx, status_rx) = watch::channel(IngestStatus::default());
-        let _poller = S3Poller::new("KDOX", client, status_tx);
-        let status = status_rx.borrow().clone();
+        let (state, status) = app_state_with(RetentionPolicy::default());
+        let _poller = S3Poller::new("KDOX", client, status);
+        let status = state.snapshot().ingest;
         assert_eq!(status.state, IngestState::Polling);
         assert!(status.last_success.is_none());
         assert!(status.last_error.is_none());
@@ -1133,6 +1156,300 @@ mod tests {
         assert!(parse_list_xml(xml).is_err());
     }
 
+    // --- offline driver tests (design/tokio-removal-plan.md M-7) ---
+    //
+    // `poll_once` against a `FakeBucket`, and `run` through the shared
+    // `Driver` harness, which runs it on a thread as `Pipeline` does.
+
+    use crate::ingest::fake_store::{chunk_key, Driver, FakeBucket};
+
+    const SITE: &str = "KDOX";
+
+    fn key(seq: u64, n: usize, kind: char) -> String {
+        chunk_key(SITE, seq, n, kind)
+    }
+
+    fn fake_poller(bucket: &FakeBucket) -> (S3Poller<FakeBucket>, Arc<AppState>) {
+        let (state, status) = app_state_with(RetentionPolicy::default());
+        (S3Poller::new(SITE, bucket.clone(), status), state)
+    }
+
+    /// One `poll_once` into a collecting sink, which never breaks.
+    fn poll_into<S: ChunkStore>(
+        poller: &mut S3Poller<S>,
+        state: &AppState,
+        chunks: &mut Vec<ChunkEnvelope>,
+    ) -> Result<(), PollError> {
+        let flow = poller.poll_once(state, chunks)?;
+        assert!(flow.is_continue(), "a Vec sink never breaks");
+        Ok(())
+    }
+
+    /// The chunks' bodies (keys, for [`FakeBucket::put_volume`] chunks).
+    fn bodies(envelopes: &[ChunkEnvelope]) -> Vec<String> {
+        envelopes.iter().map(|e| String::from_utf8(e.raw_bytes.to_vec()).unwrap()).collect()
+    }
+
+    /// One `poll_once`, to completion; the delivered chunks' bodies (keys).
+    fn try_poll(poller: &mut S3Poller<FakeBucket>, state: &AppState) -> Result<Vec<String>, PollError> {
+        let mut envelopes = Vec::new();
+        poll_into(poller, state, &mut envelopes)?;
+        Ok(bodies(&envelopes))
+    }
+
+    fn poll(poller: &mut S3Poller<FakeBucket>, state: &AppState) -> Vec<String> {
+        try_poll(poller, state).expect("poll_once succeeds")
+    }
+
+    fn reported(state: &AppState, text: &str) -> bool {
+        state.recent_events(64).iter().any(|(_, e)| e.contains(text))
+    }
+
+    /// `S3Poller::run` over `bucket`, with the anchor slot when given.
+    fn run_poller(
+        bucket: &FakeBucket,
+        poll_interval: Duration,
+        capacity: usize,
+        anchor: Option<Arc<AnchorSlot>>,
+    ) -> (Driver<()>, Arc<AppState>) {
+        let (state, status) = app_state_with(RetentionPolicy::default());
+        let (bucket, run_state) = (bucket.clone(), Arc::clone(&state));
+        let driver = Driver::start(capacity, move |mut tx, shutdown, abort| {
+            let mut poller = S3Poller::new(SITE, bucket.with_abort(abort), status);
+            if let Some(slot) = anchor {
+                poller = poller.with_anchor_slot(slot);
+            }
+            poller.run(&run_state, &shutdown, poll_interval, &mut tx);
+        });
+        (driver, state)
+    }
+
+    #[test]
+    fn the_next_poll_is_one_interval_after_the_last_start_and_never_a_burst() {
+        let t0 = Instant::now();
+        let interval = Duration::from_secs(5);
+        assert_eq!(next_poll(t0, interval, t0 + Duration::from_millis(200)), t0 + interval, "on schedule");
+        let late = t0 + Duration::from_secs(20);
+        assert_eq!(next_poll(t0, interval, late), late, "after a stall: once, at once");
+        assert_eq!(next_poll(late, interval, late + Duration::from_millis(100)), late + interval, "then the cadence resumes");
+    }
+
+    #[test]
+    fn cold_start_anchors_on_the_newest_folder_and_not_on_999_across_a_wrap() {
+        let bucket = FakeBucket::default();
+        for n in [5, 7, 6] {
+            bucket.put_volume(SITE, n, "S");
+        }
+        let (mut poller, state) = fake_poller(&bucket);
+        assert_eq!(poll(&mut poller, &state), vec![key(7, 1, 'S')]);
+        assert_eq!(poller.target, Some(seq(7)));
+
+        let bucket = FakeBucket::default();
+        for n in (1..=40).chain(900..=999) {
+            bucket.put_volume(SITE, n, "S");
+        }
+        bucket.set_page_size(25); // the folder listing spans six pages
+        let (mut poller, state) = fake_poller(&bucket);
+        assert_eq!(poll(&mut poller, &state), vec![key(40, 1, 'S')]);
+        assert_eq!(poller.target, Some(seq(40)), "the live volume is 40, not the numerically larger 999");
+    }
+
+    #[test]
+    fn the_cold_start_is_handed_to_backfill_only_after_its_chunks_are_delivered() {
+        let bucket = FakeBucket::default();
+        bucket.put_volume(SITE, 8, "S");
+        let keys = bucket.put_volume(SITE, 9, "SII");
+        let (slot, anchor) = AnchorSlot::new();
+        // Capacity 1: the poller feeds the first chunk into the free slot,
+        // fetches the second and blocks feeding it until the test takes the
+        // first.
+        let (mut driver, _state) = run_poller(&bucket, Duration::from_millis(10), 1, Some(slot));
+        driver.wait_until("blocked feeding the second chunk", || bucket.gets().len() == 2);
+        assert!(anchor.try_get().is_none(), "published before the live volume's chunks were delivered");
+
+        assert_eq!(driver.take(keys.len()), keys);
+        driver.wait_until("the cold start published", || anchor.try_get().is_some());
+        let cold_start = anchor.try_get().unwrap();
+        assert_eq!((cold_start.anchor, cold_start.folders), (seq(9), vec![seq(8), seq(9)]));
+        driver.stop();
+    }
+
+    #[test]
+    fn an_end_chunk_advances_to_the_next_volume_across_999_and_sets_the_current_volume() {
+        let bucket = FakeBucket::default();
+        let keys = bucket.put_volume(SITE, 999, "SIE");
+        let (mut driver, state) = run_poller(&bucket, Duration::from_millis(10), 32, None);
+        assert_eq!(driver.take(3), keys);
+        driver.wait_until("current_volume = 999", || state.snapshot().ingest.current_volume == Some(seq(999)));
+
+        bucket.put_volume(SITE, 1, "S");
+        assert_eq!(driver.next(), key(1, 1, 'S'), "999 → 1");
+        driver.stop();
+    }
+
+    #[test]
+    fn a_fetch_failure_mid_poll_resumes_at_the_failed_key() {
+        let bucket = FakeBucket::default();
+        let keys = bucket.put_volume(SITE, 5, "SII");
+        bucket.fail_get(&keys[1]);
+        let (mut poller, state) = fake_poller(&bucket);
+
+        let mut delivered = Vec::new();
+        assert!(poll_into(&mut poller, &state, &mut delivered).is_err());
+        assert_eq!(bodies(&delivered), vec![keys[0].clone()], "the chunk before the failure was delivered");
+        assert_eq!(poll(&mut poller, &state), vec![keys[1].clone(), keys[2].clone()], "no key skipped");
+        assert!(poll(&mut poller, &state).is_empty(), "none delivered twice");
+        assert_eq!(bucket.gets(), vec![keys[0].clone(), keys[1].clone(), keys[1].clone(), keys[2].clone()]);
+    }
+
+    #[test]
+    fn a_chunk_reaches_the_sink_before_the_next_key_is_fetched() {
+        /// Records, as each chunk arrives, how many GETs the bucket has seen.
+        struct Recording {
+            bucket: FakeBucket,
+            gets_at_chunk: Vec<usize>,
+        }
+        impl ChunkSink for Recording {
+            fn chunk(&mut self, _envelope: ChunkEnvelope) -> ControlFlow<()> {
+                self.gets_at_chunk.push(self.bucket.gets().len());
+                ControlFlow::Continue(())
+            }
+            fn idle(&mut self, _now: Instant) {}
+        }
+
+        let bucket = FakeBucket::default();
+        let keys = bucket.put_volume(SITE, 5, "SIII");
+        let (mut poller, state) = fake_poller(&bucket);
+        let mut sink = Recording { bucket: bucket.clone(), gets_at_chunk: Vec::new() };
+        assert!(poller.poll_once(&state, &mut sink).expect("poll_once succeeds").is_continue());
+        let expected: Vec<usize> = (1..=keys.len()).collect();
+        assert_eq!(sink.gets_at_chunk, expected, "chunk i arrives when exactly i + 1 GETs have gone out");
+    }
+
+    #[test]
+    fn a_sink_break_mid_poll_stops_run_without_fetching_further() {
+        /// Breaks on the second chunk.
+        struct BreakOnSecond(usize);
+        impl ChunkSink for BreakOnSecond {
+            fn chunk(&mut self, _envelope: ChunkEnvelope) -> ControlFlow<()> {
+                self.0 += 1;
+                if self.0 == 2 { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+            }
+            fn idle(&mut self, _now: Instant) {}
+        }
+
+        let bucket = FakeBucket::default();
+        let keys = bucket.put_volume(SITE, 5, "SII");
+        let (state, status) = app_state_with(RetentionPolicy::default());
+        let run_bucket = bucket.clone();
+        let driver = Driver::start(1, move |_tx, shutdown, abort| {
+            let poller = S3Poller::new(SITE, run_bucket.with_abort(abort), status);
+            poller.run(&state, &shutdown, Duration::from_millis(10), &mut BreakOnSecond(0));
+        });
+        driver.join();
+        assert_eq!(bucket.gets(), keys[..2].to_vec(), "the third key is never fetched");
+    }
+
+    #[test]
+    fn a_key_with_an_unknown_suffix_is_reported_and_skipped() {
+        let bucket = FakeBucket::default();
+        let keys = bucket.put_volume(SITE, 5, "SXI");
+        let (mut poller, state) = fake_poller(&bucket);
+        assert_eq!(poll(&mut poller, &state), vec![keys[0].clone(), keys[2].clone()]);
+        assert!(!bucket.gets().contains(&keys[1]), "never fetched");
+        assert!(reported(&state, &format!("unrecognized key suffix, skipping: {}", keys[1])));
+    }
+
+    #[test]
+    fn an_absent_target_with_a_later_folder_listed_re_anchors_after_the_threshold() {
+        let bucket = FakeBucket::default();
+        bucket.put_volume(SITE, 10, "SIE");
+        let (mut poller, state) = fake_poller(&bucket);
+        assert_eq!(poll(&mut poller, &state).len(), 3);
+        assert_eq!(poller.target, Some(seq(11)));
+
+        // 11 never appears; 12 and 13 do.
+        bucket.put_volume(SITE, 12, "S");
+        bucket.put_volume(SITE, 13, "S");
+        for _ in 1..REANCHOR_EMPTY_POLLS {
+            assert!(poll(&mut poller, &state).is_empty());
+            assert_eq!(poller.target, Some(seq(11)), "not before the threshold");
+        }
+        assert!(poll(&mut poller, &state).is_empty());
+        assert_eq!(poller.target, Some(seq(12)));
+        assert_eq!(state.snapshot().ingest.state, IngestState::ReAnchoring);
+        assert!(reported(&state, "re-anchored from volume 11 to 12"));
+        assert_eq!(poll(&mut poller, &state), vec![key(12, 1, 'S')]);
+    }
+
+    #[test]
+    fn a_stuck_volume_is_advanced_past_after_the_longer_threshold() {
+        let bucket = FakeBucket::default();
+        bucket.put_volume(SITE, 10, "SI");
+        let (mut poller, state) = fake_poller(&bucket);
+        assert_eq!(poll(&mut poller, &state).len(), 2);
+        for _ in 1..STUCK_MID_VOLUME_EMPTY_POLLS {
+            assert!(poll(&mut poller, &state).is_empty());
+            assert_eq!(poller.target, Some(seq(10)), "not before the threshold");
+        }
+        assert!(poll(&mut poller, &state).is_empty());
+        assert_eq!(poller.target, Some(seq(11)));
+        assert!(reported(&state, "advanced past stalled volume 10 to 11"));
+    }
+
+    #[test]
+    fn errors_go_retrying_then_stalled_then_polling_again_on_success() {
+        let bucket = FakeBucket::default();
+        bucket.put_volume(SITE, 5, "S");
+        bucket.fail_next(STALLED_AFTER_CONSECUTIVE_ERRORS, || http_ingest::Error::Http { status: 503 });
+        // Long enough between polls that each status is held well past the
+        // harness's 5 ms sampling.
+        let (mut driver, state) = run_poller(&bucket, Duration::from_millis(100), 32, None);
+        let status = || state.snapshot().ingest;
+        for attempts in 1..STALLED_AFTER_CONSECUTIVE_ERRORS {
+            driver.wait_until(&format!("Retrying {{ attempts: {attempts} }}"), || {
+                status().state == IngestState::Retrying { attempts }
+            });
+        }
+        driver.wait_until("Stalled", || status().state == IngestState::Stalled);
+        assert_eq!(status().last_error, Some(IngestErrorKind::Http { status: 503 }), "typed");
+        assert!(status().last_success.is_none());
+
+        assert_eq!(driver.next(), key(5, 1, 'S'));
+        driver.wait_until("Polling", || status().state == IngestState::Polling);
+        assert!(status().last_success.is_some());
+        driver.stop();
+    }
+
+    #[test]
+    fn run_returns_promptly_on_shutdown_while_sleeping() {
+        let bucket = FakeBucket::default();
+        bucket.put_volume(SITE, 5, "S");
+        let (mut driver, _state) = run_poller(&bucket, Duration::from_secs(60), 32, None);
+        driver.next();
+        let ((), took) = driver.stop();
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+
+    #[test]
+    fn run_returns_promptly_on_shutdown_during_a_request_that_never_answers() {
+        let bucket = FakeBucket::default();
+        bucket.hang(true);
+        let (driver, _state) = run_poller(&bucket, Duration::from_millis(10), 32, None);
+        driver.wait_until("a request in flight", || !bucket.requests().is_empty());
+        let ((), took) = driver.stop();
+        assert!(took < Duration::from_secs(1), "{took:?}");
+    }
+
+    #[test]
+    fn run_returns_when_its_consumer_is_gone() {
+        let bucket = FakeBucket::default();
+        bucket.put_volume(SITE, 5, "SII");
+        let (mut driver, _state) = run_poller(&bucket, Duration::from_millis(10), 1, None);
+        driver.drop_consumer();
+        driver.join();
+    }
+
     // W1 cold-start acquisition latency (E-03 + E-10). Live-network timing
     // tests, `#[ignore]`d so `cargo test` never dials out. Run with:
     //
@@ -1149,17 +1466,16 @@ mod tests {
 
     const LIVE_TEST_SITE: &str = "KDOX";
 
-    #[tokio::test]
+    #[test]
     #[ignore]
-    async fn cold_start_listing_size() {
+    fn cold_start_listing_size() {
         let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
-        let (status_tx, _status_rx) = watch::channel(IngestStatus::default());
-        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status_tx);
+        let (app_state, status) = app_state_with(RetentionPolicy::default());
+        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status);
         let prefix = format!("{}/", poller.site_id);
-        let app_state = test_app_state();
 
         let start = Instant::now();
-        let folders = list_volume_folders(&mut poller.client, &app_state, &prefix).await.expect("list folders");
+        let folders = list_volume_folders(&mut poller.client, &app_state, &prefix).expect("list folders");
         let t_list = start.elapsed();
 
         let window = VolumeWindow::from_listing(&folders);
@@ -1169,16 +1485,16 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[test]
     #[ignore]
-    async fn cold_start_poll_once_latency() {
+    fn cold_start_poll_once_latency() {
         let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
-        let (status_tx, _status_rx) = watch::channel(IngestStatus::default());
-        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status_tx);
-        let app_state = test_app_state();
+        let (app_state, status) = app_state_with(RetentionPolicy::default());
+        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status);
 
         let total_start = Instant::now();
-        let envelopes = poller.poll_once(&app_state).await.expect("poll_once");
+        let mut envelopes = Vec::new();
+        poll_into(&mut poller, &app_state, &mut envelopes).expect("poll_once");
         let total = total_start.elapsed();
 
         println!(
@@ -1195,78 +1511,189 @@ mod tests {
         line.split_whitespace().nth(1)?.parse().ok()
     }
 
-    /// ADR-0033's measurement: a `history.frames = 12` launch backfill
-    /// through the production `Pipeline::spawn`, timed from spawn, with
-    /// time-to-first-live-sweep alongside it (backfill must not delay it)
-    /// and the process's peak RSS against "< 200 MB + `history.budget_mb`".
-    /// No GPU in this process, so the RSS is the pipeline and ring alone —
-    /// the windowed app adds driver mappings on top (ADR-0030). Run with:
-    ///
-    ///   cargo test -p radar-workstation --lib -- --ignored --nocapture backfill_twelve_frames
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    #[ignore]
-    async fn backfill_twelve_frames_latency_and_peak_rss() {
-        use crate::state::history::DEFAULT_HISTORY_BUDGET_BYTES;
-        use crate::state::RetentionPolicy;
+    /// The launch phase a first-sweep measurement started at
+    /// (first-render-latency-plan §4.4): the newest volume folder and how
+    /// many chunks it held just before `Pipeline::spawn`, listed on the
+    /// harness's own client with the poller's own listing functions.
+    struct LaunchPhase {
+        volume: VolumeSeq,
+        chunks: usize,
+        /// The volume's first key's timestamp, Unix seconds; `None` for an
+        /// empty folder.
+        start_unix: Option<i64>,
+    }
 
+    fn launch_phase() -> LaunchPhase {
+        let mut client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
+        let (app_state, _status) = app_state_with(RetentionPolicy::default());
+        let prefix = format!("{LIVE_TEST_SITE}/");
+        let folders = list_volume_folders(&mut client, &app_state, &prefix).expect("list folders");
+        let volume = cold_start_target(&folders);
+        let (keys, _pages) =
+            list_all_keys_after(&mut client, &format!("{prefix}{volume}/"), None).expect("list newest volume");
+        LaunchPhase { volume, chunks: keys.len(), start_unix: keys.first().map(|k| key_unix_secs(k)) }
+    }
+
+    /// A volume whose scan time is within this of the launch phase's newest
+    /// volume's first key is that volume. Far below the shortest VCP's
+    /// volume duration (`vcp::nominal_volume_duration(12)`, 252 s), so the
+    /// previous and next volumes are never mistaken for it.
+    const SAME_VOLUME_TOLERANCE_SECS: i64 = 60;
+
+    /// Where the first visible sweep came from: each distinct volume behind
+    /// `sweeps`, its VCP, its offset from `phase`'s newest volume, and whether that
+    /// makes it the live volume, an older one (backfill), or a newer one (a
+    /// roll-over between the launch-phase listing and the cold start).
+    fn first_sweep_origin(sweeps: &[crate::state::DisplaySweep], phase: &LaunchPhase) -> String {
+        let mut volumes: Vec<_> = sweeps.iter().map(|s| (s.volume, s.vcp_number)).collect();
+        volumes.dedup();
+        let origins: Vec<String> = volumes
+            .iter()
+            .map(|(v, vcp)| {
+                let scan = crate::time::unix_secs_from_nexrad(v.julian_date, v.scan_time_ms);
+                let delta = phase.start_unix.map(|start| scan - start);
+                let origin = match delta {
+                    None => "unknown",
+                    Some(d) if d.abs() <= SAME_VOLUME_TOLERANCE_SECS => "live",
+                    Some(d) if d < 0 => "backfill",
+                    Some(_) => "roll-over (newer than the launch-phase volume)",
+                };
+                format!("{v:?} vcp={vcp} delta={delta:?}s {origin}")
+            })
+            .collect();
+        origins.join("; ")
+    }
+
+    /// One measured launch.
+    struct LaunchRun {
+        phase: LaunchPhase,
+        first_sweep: Option<Duration>,
+        origin: Option<String>,
+        elapsed: Duration,
+        state: Arc<AppState>,
+    }
+
+    /// The first-sweep harness (first-render-latency-plan §4.4): records the
+    /// launch phase, spawns the production `Pipeline` for `policy` with
+    /// launch backfill on or off, and samples the snapshot every 20 ms until
+    /// `done` holds or `deadline` passes, then shuts the pipeline down.
+    /// Times are from spawn; the 20 ms sample quantises `first_sweep` to
+    /// +0–20 ms.
+    fn measure_launch(
+        policy: RetentionPolicy,
+        backfill: bool,
+        deadline: Duration,
+        done: impl Fn(&crate::state::StateSnapshot) -> bool,
+    ) -> LaunchRun {
         let site = crate::sites::by_id(LIVE_TEST_SITE).expect("site in bundled table");
-        let policy = RetentionPolicy { frames: 12, budget_bytes: DEFAULT_HISTORY_BUDGET_BYTES };
-        let (status_tx, status_rx) = watch::channel(IngestStatus::default());
-        let state = Arc::new(AppState::new(site, status_rx.clone(), policy));
+        let (state, status) = app_state_with(policy);
+        let phase = launch_phase();
 
         let start = Instant::now();
         let pipeline = crate::pipeline::Pipeline::spawn(
-            &tokio::runtime::Handle::current(),
             site,
             Arc::clone(&state),
-            status_tx,
+            status,
             DEFAULT_POLL_INTERVAL,
-            policy.backfill_volumes(true),
-        );
+            policy.backfill_volumes(backfill),
+        )
+        .expect("pipeline threads");
 
-        let mut first_sweep = None;
-        let deadline = Duration::from_secs(15 * 60);
-        while status_rx.borrow().backfill != BackfillStatus::Complete && start.elapsed() < deadline {
-            if first_sweep.is_none() && !state.snapshot().sweeps.is_empty() {
+        let (mut first_sweep, mut origin) = (None, None);
+        loop {
+            let snapshot = state.snapshot();
+            if first_sweep.is_none() && !snapshot.sweeps.is_empty() {
                 first_sweep = Some(start.elapsed());
+                origin = Some(first_sweep_origin(&snapshot.sweeps, &phase));
             }
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            if done(&snapshot) || start.elapsed() >= deadline {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
-        let backfill_elapsed = start.elapsed();
-        let snapshot = state.snapshot();
-        let hist_mib = snapshot.frames.iter().map(|f| f.bytes()).sum::<usize>() / (1024 * 1024);
-        let peak_rss_mib = peak_rss_kib().map(|k| k / 1024);
-        let events = state.recent_events(8);
-        pipeline.shutdown().await;
-
-        println!(
-            "backfill_twelve_frames_latency_and_peak_rss: first_sweep={first_sweep:?} \
-             backfill_complete={backfill_elapsed:?} frames={} hist={hist_mib}MiB peak_rss={peak_rss_mib:?}MiB \
-             target_rss_mib={} events={events:?}",
-            snapshot.frames.len(),
-            200 + DEFAULT_HISTORY_BUDGET_BYTES / (1024 * 1024),
-        );
-        assert_eq!(status_rx.borrow().backfill, BackfillStatus::Complete, "backfill did not finish in {deadline:?}");
+        let elapsed = start.elapsed();
+        pipeline.shutdown();
+        LaunchRun { phase, first_sweep, origin, elapsed, state }
     }
 
-    #[tokio::test]
+    /// ADR-0033's measurement: a `history.frames = 12` launch backfill
+    /// through the production `Pipeline::spawn`, timed from spawn, with
+    /// time-to-first-sweep and its origin alongside it, and the process's
+    /// peak RSS against "< 200 MB + `history.budget_mb`". No GPU in this
+    /// process, so the RSS is the pipeline and ring alone — the windowed app
+    /// adds driver mappings on top (ADR-0030). Run with:
+    ///
+    ///   cargo test -p radar-workstation --lib -- --ignored --nocapture backfill_twelve_frames
+    #[test]
     #[ignore]
-    async fn steady_state_poll_latency() {
+    fn backfill_twelve_frames_latency_and_peak_rss() {
+        use crate::state::history::DEFAULT_HISTORY_BUDGET_BYTES;
+
+        let policy = RetentionPolicy { frames: 12, budget_bytes: DEFAULT_HISTORY_BUDGET_BYTES };
+        let deadline = Duration::from_secs(15 * 60);
+        let run = measure_launch(policy, true, deadline, |s| s.ingest.backfill == BackfillStatus::Complete);
+
+        let snapshot = run.state.snapshot();
+        let hist_mib = snapshot.frames.iter().map(|f| f.bytes()).sum::<usize>() / (1024 * 1024);
+        let peak_rss_mib = peak_rss_kib().map(|k| k / 1024);
+        let events = run.state.recent_events(8);
+
+        println!(
+            "backfill_twelve_frames_latency_and_peak_rss: launch_volume={} launch_chunks={} \
+             first_sweep={:?} origin={:?} backfill_complete={:?} frames={} hist={hist_mib}MiB \
+             peak_rss={peak_rss_mib:?}MiB target_rss_mib={} stop={:?} events={events:?}",
+            run.phase.volume,
+            run.phase.chunks,
+            run.first_sweep,
+            run.origin,
+            run.elapsed,
+            snapshot.frames.len(),
+            200 + DEFAULT_HISTORY_BUDGET_BYTES / (1024 * 1024),
+            snapshot.ingest.backfill,
+        );
+        assert_eq!(snapshot.ingest.backfill, BackfillStatus::Complete, "backfill did not finish in {deadline:?}");
+    }
+
+    /// The same harness with launch backfill off, ending at the first sweep
+    /// (first-render-latency-plan §4.4, M-2). Launched before elevation 1
+    /// has closed, it waits on the radar (§2.3), hence the 120 s deadline.
+    /// Run with:
+    ///
+    ///   cargo test -p radar-workstation --lib -- --ignored --nocapture first_sweep_live_only
+    #[test]
+    #[ignore]
+    fn first_sweep_live_only() {
+        use crate::state::history::DEFAULT_HISTORY_BUDGET_BYTES;
+
+        let policy = RetentionPolicy { frames: 12, budget_bytes: DEFAULT_HISTORY_BUDGET_BYTES };
+        let deadline = Duration::from_secs(120);
+        let run = measure_launch(policy, false, deadline, |s| !s.sweeps.is_empty());
+
+        println!(
+            "first_sweep_live_only: launch_volume={} launch_chunks={} first_sweep={:?} origin={:?}",
+            run.phase.volume, run.phase.chunks, run.first_sweep, run.origin,
+        );
+        assert!(run.first_sweep.is_some(), "no sweep in {deadline:?}");
+    }
+
+    #[test]
+    #[ignore]
+    fn steady_state_poll_latency() {
         let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
-        let (status_tx, _status_rx) = watch::channel(IngestStatus::default());
-        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status_tx);
-        let app_state = test_app_state();
+        let (app_state, status) = app_state_with(RetentionPolicy::default());
+        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status);
 
-        let _first = poller.poll_once(&app_state).await.expect("poll 1 (cold start)");
+        let (mut first, mut second, mut third) = (Vec::new(), Vec::new(), Vec::new());
+        poll_into(&mut poller, &app_state, &mut first).expect("poll 1 (cold start)");
 
-        tokio::time::sleep(DEFAULT_POLL_INTERVAL).await;
+        std::thread::sleep(DEFAULT_POLL_INTERVAL);
         let start2 = Instant::now();
-        let second = poller.poll_once(&app_state).await.expect("poll 2");
+        poll_into(&mut poller, &app_state, &mut second).expect("poll 2");
         let t2 = start2.elapsed();
 
-        tokio::time::sleep(DEFAULT_POLL_INTERVAL).await;
+        std::thread::sleep(DEFAULT_POLL_INTERVAL);
         let start3 = Instant::now();
-        let third = poller.poll_once(&app_state).await.expect("poll 3");
+        poll_into(&mut poller, &app_state, &mut third).expect("poll 3");
         let t3 = start3.elapsed();
 
         println!(
@@ -1276,25 +1703,24 @@ mod tests {
         );
     }
 
-    #[tokio::test]
+    #[test]
     #[ignore]
-    async fn keepalive_amortization() {
+    fn keepalive_amortization() {
         let mut client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
         let listing = client
             .list_prefix(&format!("{LIVE_TEST_SITE}/"), None, None, None)
-            .await
             .expect("list");
         let page = parse_list_xml(&listing).expect("parse");
         let key = page.keys.first().expect("at least one key in listing");
 
         let first_start = Instant::now();
-        let _ = client.get_object(key).await.expect("first fetch");
+        let _ = client.get_object(key).expect("first fetch");
         let first = first_start.elapsed();
 
         let mut subsequent = Vec::new();
         for _ in 0..4 {
             let start = Instant::now();
-            let _ = client.get_object(key).await.expect("subsequent fetch");
+            let _ = client.get_object(key).expect("subsequent fetch");
             subsequent.push(start.elapsed());
         }
 
@@ -1313,9 +1739,9 @@ mod tests {
     /// Turns "is our site list current?" from an opinion into a command —
     /// run with `cargo test -p radar-workstation -- --ignored --nocapture
     /// bucket_site_prefixes_match_bundled_site_list`.
-    #[tokio::test]
+    #[test]
     #[ignore]
-    async fn bucket_site_prefixes_match_bundled_site_list() {
+    fn bucket_site_prefixes_match_bundled_site_list() {
         let mut client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
         let mut bucket_sites = std::collections::BTreeSet::new();
         let mut continuation_token: Option<String> = None;
@@ -1323,8 +1749,7 @@ mod tests {
         loop {
             let body = client
                 .list_prefix("", None, continuation_token.as_deref(), Some("/"))
-                .await
-                .expect("list bucket root");
+                    .expect("list bucket root");
             let page = parse_list_xml(&body).expect("parse bucket root listing");
             for prefix in &page.common_prefixes {
                 if let Some(site) = prefix.strip_suffix('/') {
@@ -1365,16 +1790,15 @@ mod tests {
     /// or passes `forced_target` within a generous deadline rather than
     /// stalling. Slow — bounded by how long the site's VCP takes to
     /// produce another volume or two, not by a fixed poll count.
-    #[tokio::test]
+    #[test]
     #[ignore]
-    async fn does_not_stall_when_forced_past_the_newest_real_volume() {
+    fn does_not_stall_when_forced_past_the_newest_real_volume() {
         let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
-        let (status_tx, _status_rx) = watch::channel(IngestStatus::default());
-        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status_tx);
+        let (app_state, status) = app_state_with(RetentionPolicy::default());
+        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status);
         let prefix = format!("{}/", poller.site_id);
-        let app_state = test_app_state();
 
-        let folders = list_volume_folders(&mut poller.client, &app_state, &prefix).await.expect("list folders");
+        let folders = list_volume_folders(&mut poller.client, &app_state, &prefix).expect("list folders");
         let newest_at_start =
             VolumeWindow::from_listing(&folders).expect("at least one volume folder").newest();
         // One past the newest real volume — indistinguishable, from the
@@ -1385,13 +1809,14 @@ mod tests {
 
         let start = Instant::now();
         let deadline = Duration::from_secs(20 * 60);
-        let mut interval = tokio::time::interval(DEFAULT_POLL_INTERVAL);
+        let mut scheduled = Instant::now();
 
         // "Did not stall" == the target moved off `forced_target`, whether by
         // the volume arriving normally or by `apply_recovery` re-anchoring.
         let progressed = loop {
-            interval.tick().await;
-            poller.poll_once(&app_state).await.expect("poll_once");
+            std::thread::sleep(scheduled.saturating_duration_since(Instant::now()));
+            poll_into(&mut poller, &app_state, &mut Vec::new()).expect("poll_once");
+            scheduled = next_poll(scheduled, DEFAULT_POLL_INTERVAL, Instant::now());
             if poller.target != Some(forced_target) {
                 break true;
             }
@@ -1411,9 +1836,9 @@ mod tests {
         assert!(progressed, "poller stalled past {deadline:?} without leaving {forced_target}");
     }
 
-    /// Parses a chunk key's fixed-width `YYYYMMDD-HHMMSS` prefix and returns
-    /// how many seconds ago that was (negative if it is in the future).
-    fn newest_key_age_secs(key: &str) -> i64 {
+    /// Parses a chunk key's fixed-width `YYYYMMDD-HHMMSS` prefix into Unix
+    /// seconds.
+    fn key_unix_secs(key: &str) -> i64 {
         let name = key.rsplit('/').next().expect("key has a final path component");
         let mut parts = name.split('-');
         let date = parts.next().expect("YYYYMMDD field");
@@ -1426,11 +1851,17 @@ mod tests {
             time[2..4].parse().expect("minute"),
             time[4..6].parse().expect("second"),
         );
+        crate::time::unix_secs_from_civil(civil)
+    }
+
+    /// How many seconds ago a chunk key's timestamp was (negative if it is
+    /// in the future).
+    fn newest_key_age_secs(key: &str) -> i64 {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .expect("wall clock after the epoch")
             .as_secs() as i64;
-        now - crate::time::unix_secs_from_civil(civil)
+        now - key_unix_secs(key)
     }
 
     /// Parent A5. Lists the real volume folders, asserts every one is inside
@@ -1438,16 +1869,15 @@ mod tests {
     /// and asserts the cold-start anchor's newest object is within one VCP
     /// cycle of now — a generous bound that still fails hard on a wrap-
     /// anchoring regression (a ~21-hour-old anchor).
-    #[tokio::test]
+    #[test]
     #[ignore]
-    async fn cold_start_anchor_is_within_one_vcp_cycle_of_now() {
+    fn cold_start_anchor_is_within_one_vcp_cycle_of_now() {
         let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
-        let (status_tx, _status_rx) = watch::channel(IngestStatus::default());
-        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status_tx);
+        let (app_state, status) = app_state_with(RetentionPolicy::default());
+        let mut poller = S3Poller::new(LIVE_TEST_SITE, client, status);
         let prefix = format!("{}/", poller.site_id);
-        let app_state = test_app_state();
 
-        let folders = list_volume_folders(&mut poller.client, &app_state, &prefix).await.expect("list folders");
+        let folders = list_volume_folders(&mut poller.client, &app_state, &prefix).expect("list folders");
         for f in &folders {
             assert!(
                 (1..=999).contains(&f.get()),
@@ -1458,7 +1888,6 @@ mod tests {
         let window = VolumeWindow::from_listing(&folders).expect("at least one folder");
         let anchor = cold_start_target(&folders);
         let (keys, _pages) = list_all_keys_after(&mut poller.client, &format!("{prefix}{anchor}/"), None)
-            .await
             .expect("list anchor keys");
         let newest_key = keys.last().expect("anchor directory has at least one key");
         let age = newest_key_age_secs(newest_key);

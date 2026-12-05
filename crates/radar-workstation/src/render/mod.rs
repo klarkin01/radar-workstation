@@ -150,7 +150,6 @@ pub struct InitialView {
 pub fn run(
     state: Arc<AppState>,
     site: &'static Site,
-    runtime: tokio::runtime::Handle,
     initial: InitialView,
 ) -> Result<PersistedView, RenderError> {
     let initial_size = initial.size;
@@ -169,7 +168,6 @@ pub fn run(
 
     let mut app = App {
         state,
-        runtime,
         site,
         palettes,
         window: None,
@@ -254,7 +252,6 @@ type UploadKey = (u64, DisplayProduct, Option<CutKey>, Option<VolumeId>, Option<
 
 struct App {
     state: Arc<AppState>,
-    runtime: tokio::runtime::Handle,
     site: &'static Site,
     palettes: BTreeMap<DisplayProduct, Palette>,
     window: Option<Arc<Window>>,
@@ -723,8 +720,7 @@ impl ApplicationHandler for App {
         // "exit non-zero naming --headless", never a silent degrade.
         let init = {
             let window = window.clone();
-            let handle = self.runtime.clone();
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || handle.block_on(Gpu::new(window))))
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || radar_workstation::rt::block_on(Gpu::new(window))))
         };
         let gpu = match init {
             Ok(Ok(g)) => g,
@@ -937,8 +933,6 @@ impl ApplicationHandler for App {
 mod tests {
     use std::time::{Duration, Instant};
 
-    use tokio::sync::watch;
-
     use radar_workstation::assembly::AssemblyEvent;
     use radar_workstation::compute::cut::cut_key;
     use radar_workstation::compute::{DisplayProduct, StateUpdate};
@@ -1021,18 +1015,18 @@ mod tests {
     /// contributor. The playback clock (`tick`) is the one non-input writer
     /// and is deliberately not run here. Extended per §9.4 (ADR-0028 §5):
     /// the same guarantee for the label declutter pass.
-    #[tokio::test]
-    async fn view_state_is_unchanged_by_any_sequence_of_state_updates() {
+    #[test]
+    fn view_state_is_unchanged_by_any_sequence_of_state_updates() {
         let modes = [
             Mode::Live,
             Mode::Paused(volume(1)),
             Mode::Playing { at: volume(2), next_step: Instant::now() + Duration::from_secs(1) },
         ];
         for mode in modes {
-            let (_tx, rx) = watch::channel(IngestStatus::default());
+            let (_status, reader) = radar_workstation::rt::watch(IngestStatus::default());
             let state = AppState::new(
                 radar_workstation::sites::by_id("KDOX").unwrap(),
-                rx,
+                reader,
                 radar_workstation::state::RetentionPolicy::default(),
             );
 

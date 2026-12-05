@@ -280,9 +280,9 @@ pub fn grid_sweep(sweep: &Sweep, product: DisplayProduct, cut_deg: f32) -> Optio
     ))
 }
 
-/// Grid every `DisplayProduct::BASE` product present on `sweep`. Run on
-/// `spawn_blocking` by `compute::compute_loop` — this is the whole of one
-/// blocking-thread job.
+/// Grid every `DisplayProduct::BASE` product present on `sweep`. Called by
+/// `compute::handle_event` on the ingest unit's own thread — this is the
+/// whole of one closed sweep's gridding.
 pub fn grid_all_base_products(sweep: &Sweep, cut_deg: f32) -> (Vec<Arc<SweepGrid>>, Vec<Event>) {
     let mut grids = Vec::new();
     let mut events = Vec::new();

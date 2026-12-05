@@ -67,7 +67,7 @@ fn format_state_line(snapshot: &StateSnapshot, policy: RetentionPolicy) -> Strin
 /// terminal — e.g. piped from `/dev/null` in an automated run).
 pub fn run(state: &AppState, policy: RetentionPolicy) {
     let (eof_tx, eof_rx) = mpsc::channel::<()>();
-    std::thread::spawn(move || {
+    let stdin_thread = radar_workstation::rt::spawn("rw-stdin", move || {
         let stdin = std::io::stdin();
         let mut line = String::new();
         loop {
@@ -82,6 +82,12 @@ pub fn run(state: &AppState, policy: RetentionPolicy) {
         // path; a failed send here just means nobody's listening anymore.
         let _ = eof_tx.send(());
     });
+    if let Err(e) = stdin_thread {
+        // Without the stdin thread nothing could ever end the run, so end it
+        // now rather than hang.
+        eprintln!("radar-workstation: could not watch stdin ({e}), shutting down");
+        return;
+    }
 
     println!("radar-workstation: running headless — press Ctrl-D to exit cleanly");
     let mut last_printed_revision = None;

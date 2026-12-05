@@ -8,13 +8,12 @@
 //! `RwLock<RadarState>` scoped to radar data only. View state (pan, zoom,
 //! active product/sweep, window geometry) is owned outright by the render
 //! loop and never enters this type at all. Ingest health is read through the
-//! `watch::Receiver<IngestStatus>` `S3Poller::status()` already publishes —
-//! no copy, no second source of truth.
+//! [`StatusReader`] whose publisher the ingest units already write — no copy,
+//! no second source of truth.
 //!
 //! **Stage 3 (S3-g):** `RadarState` holds grids, not raw radials. Once a
 //! sweep is gridded, its `Vec<Radial>` is released — the last `Arc<Sweep>`
-//! is dropped when `compute::compute_loop`'s `spawn_blocking` closure
-//! returns. `last_complete` is metadata only ([`VolumeSummary`]), not the
+//! is dropped once `compute::handle_event` has gridded it. `last_complete` is metadata only ([`VolumeSummary`]), not the
 //! `VolumeScan` itself: nothing downstream needs the sweeps of a volume
 //! already gridded, and the gridded cells recover the exact physical value
 //! via each grid's own effective scale/offset.
@@ -32,12 +31,11 @@ use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard, RwLockWriteGuard};
 use std::time::Instant;
 
 use nexrad_decoder::{VolumeScan, VolumeStatus};
-use tokio::sync::watch;
 
 use crate::assembly::VolumeId;
 use crate::compute::SweepGrid;
 use crate::event::{Event, EventLog};
-use crate::ingest::s3_poll::IngestStatus;
+use crate::ingest::s3_poll::{IngestStatus, StatusReader};
 use crate::obs::{ObsState, ObsUpdate};
 use crate::sites::Site;
 
@@ -165,12 +163,12 @@ pub struct AppState {
     /// contend (D-8). Copy-on-write: `snapshot` clones the `Arc`, a write
     /// clones the state only if a snapshot still holds the old one.
     obs: RwLock<Arc<ObsState>>,
-    ingest: watch::Receiver<IngestStatus>,
+    ingest: StatusReader,
     events: Mutex<EventLog>,
 }
 
 impl AppState {
-    pub fn new(site: &'static Site, ingest: watch::Receiver<IngestStatus>, policy: history::RetentionPolicy) -> Self {
+    pub fn new(site: &'static Site, ingest: StatusReader, policy: history::RetentionPolicy) -> Self {
         Self {
             radar: RwLock::new(RadarState::new(site, policy)),
             obs: RwLock::new(Arc::new(ObsState::default())),
@@ -213,7 +211,7 @@ impl AppState {
             last_complete: deque.iter().rev().find_map(|f| f.complete),
             frames: radar.history.snapshot_frames(),
             revision: radar.revision,
-            ingest: self.ingest.borrow().clone(),
+            ingest: self.ingest.get(),
             obs,
         }
     }
@@ -294,15 +292,7 @@ impl AppState {
 mod tests {
     use super::*;
     use crate::compute::StateUpdate;
-
-    fn test_site() -> &'static Site {
-        crate::sites::by_id("KDOX").expect("KDOX is in the bundled table")
-    }
-
-    fn app_state() -> AppState {
-        let (_tx, rx) = watch::channel(IngestStatus::default());
-        AppState::new(test_site(), rx, history::RetentionPolicy::default())
-    }
+    use crate::test_support::app_state;
 
     #[test]
     fn snapshot_of_fresh_state_is_empty() {

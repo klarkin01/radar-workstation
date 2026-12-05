@@ -15,6 +15,8 @@ pub enum Error {
     BodyTooLarge { len: u64, limit: u64 },
     /// Rejected before any bytes were sent — e.g. CR/LF in a key.
     InvalidInput(&'static str),
+    /// The client's `AbortHandle` was aborted, before or during the request.
+    Aborted,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -39,6 +41,7 @@ impl std::fmt::Display for Error {
                 write!(f, "response body too large: {len} bytes (limit {limit})")
             }
             Self::InvalidInput(reason) => write!(f, "invalid input: {reason}"),
+            Self::Aborted => write!(f, "request aborted"),
         }
     }
 }

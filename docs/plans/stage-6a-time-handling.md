@@ -1,6 +1,7 @@
 # Plan — Time handling: staleness, history, and timeline controls
 
-**Status:** in progress — Parts A, B done; C next (see `stage-6a-checkpoint.md`)
+**Status:** in progress. Parts A, B, C and D1 are done. D2–D4 are not started and are
+scheduled after the tokio removal (`design/tokio-removal-spike.md`, 2026-12-02)
 **Date:** 2026-09-04
 **Scope:** why displayed data is hours stale today, and the sequence of work
 needed to give the application a time axis — history retention, animation/loop,

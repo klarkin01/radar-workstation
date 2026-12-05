@@ -24,36 +24,40 @@ const LIVE_TEST_SITE: &str = "KDOX";
 const DEADLINE: Duration = Duration::from_secs(60);
 const POLL_INTERVAL: Duration = Duration::from_millis(100);
 
-#[tokio::test]
+/// Polls `f` every `POLL_INTERVAL` until it returns `Some`, or `DEADLINE`
+/// passes.
+fn poll_until<T>(mut f: impl FnMut() -> Option<T>) -> Option<T> {
+    let start = Instant::now();
+    while start.elapsed() < DEADLINE {
+        if let Some(v) = f() {
+            return Some(v);
+        }
+        std::thread::sleep(POLL_INTERVAL);
+    }
+    None
+}
+
+#[test]
 #[ignore]
-async fn pipeline_spawn_produces_a_visible_sweep_within_the_deadline() {
+fn pipeline_spawn_produces_a_visible_sweep_within_the_deadline() {
     let site = sites::by_id(LIVE_TEST_SITE).expect("site in bundled table");
-    let (status_tx, status_rx) = tokio::sync::watch::channel(IngestStatus::default());
-    let state = Arc::new(AppState::new(site, status_rx, RetentionPolicy::default()));
+    let (status, status_reader) = radar_workstation::rt::watch(IngestStatus::default());
+    let state = Arc::new(AppState::new(site, status_reader, RetentionPolicy::default()));
 
     let start = Instant::now();
     let pipeline = Pipeline::spawn(
-        &tokio::runtime::Handle::current(),
         site,
         Arc::clone(&state),
-        status_tx,
+        status,
         radar_workstation::ingest::s3_poll::DEFAULT_POLL_INTERVAL,
         0,
-    );
+    )
+    .expect("pipeline threads");
 
-    let result = tokio::time::timeout(DEADLINE, async {
-        loop {
-            let snapshot = state.snapshot();
-            if !snapshot.sweeps.is_empty() {
-                return snapshot;
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
-        }
-    })
-    .await;
+    let result = poll_until(|| Some(state.snapshot()).filter(|snapshot| !snapshot.sweeps.is_empty()));
 
     let elapsed = start.elapsed();
-    pipeline.shutdown().await;
+    pipeline.shutdown();
 
     let snapshot = result.expect("no sweep became visible in AppState within the deadline");
     println!(
@@ -70,62 +74,41 @@ async fn pipeline_spawn_produces_a_visible_sweep_within_the_deadline() {
 /// `Polling`, never `Stalled`/`Retrying`, across the whole run). Wall-clock
 /// to the first gridded sweep is printed for direct comparison against
 /// Stage 2's measured 3.565s to the first *applied* (ungridded) sweep.
-#[tokio::test]
+#[test]
 #[ignore]
-async fn pipeline_spawn_produces_a_gridded_reflectivity_sweep_without_starving_the_poller() {
+fn pipeline_spawn_produces_a_gridded_reflectivity_sweep_without_starving_the_poller() {
     use radar_workstation::ingest::s3_poll::IngestState;
 
     let site = sites::by_id(LIVE_TEST_SITE).expect("site in bundled table");
-    let (status_tx, status_rx) = tokio::sync::watch::channel(IngestStatus::default());
-    let state = Arc::new(AppState::new(site, status_rx.clone(), RetentionPolicy::default()));
+    let (status, status_reader) = radar_workstation::rt::watch(IngestStatus::default());
+    let state = Arc::new(AppState::new(site, status_reader.clone(), RetentionPolicy::default()));
 
     let start = Instant::now();
     let pipeline = Pipeline::spawn(
-        &tokio::runtime::Handle::current(),
         site,
         Arc::clone(&state),
-        status_tx,
+        status,
         radar_workstation::ingest::s3_poll::DEFAULT_POLL_INTERVAL,
         0,
-    );
+    )
+    .expect("pipeline threads");
 
-    // Watch ingest health concurrently with waiting for the first grid —
+    // Sample ingest health on every poll while waiting for the first grid —
     // sampling only at the end would miss a transient stall compute
     // introduced and then recovered from.
     let mut observed_non_polling = None;
-    let watch_status = async {
-        loop {
-            let state = status_rx.borrow().state;
-            if state != IngestState::Polling && observed_non_polling.is_none() {
-                observed_non_polling = Some(state);
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
+    let result = poll_until(|| {
+        let ingest_state = status_reader.get().state;
+        if ingest_state != IngestState::Polling && observed_non_polling.is_none() {
+            observed_non_polling = Some(ingest_state);
         }
-    };
-
-    let wait_for_grid = async {
-        loop {
-            let snapshot = state.snapshot();
-            if snapshot.sweeps.iter().any(|s| s.grids.iter().any(|g| g.product == DisplayProduct::Reflectivity)) {
-                return snapshot;
-            }
-            tokio::time::sleep(POLL_INTERVAL).await;
-        }
-    };
-
-    // `watch_status` never returns — it exists to keep sampling
-    // `IngestState` concurrently while `wait_for_grid` is the arm that
-    // actually ends the race.
-    let result = tokio::time::timeout(DEADLINE, async {
-        tokio::select! {
-            snapshot = wait_for_grid => snapshot,
-            _ = watch_status => unreachable!("watch_status loops forever and never resolves"),
-        }
-    })
-    .await;
+        let snapshot = state.snapshot();
+        let gridded = snapshot.sweeps.iter().any(|s| s.grids.iter().any(|g| g.product == DisplayProduct::Reflectivity));
+        gridded.then_some(snapshot)
+    });
 
     let elapsed = start.elapsed();
-    pipeline.shutdown().await;
+    pipeline.shutdown();
 
     let snapshot = result.expect("no gridded reflectivity sweep became visible within the deadline");
     println!(

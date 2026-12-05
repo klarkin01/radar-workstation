@@ -21,58 +21,58 @@ fn first_tag(xml: &[u8], tag: &str) -> Option<String> {
     Some(text[start..end].to_string())
 }
 
-#[tokio::test]
+#[test]
 #[ignore]
-async fn list_prefix_against_chunks_bucket_returns_at_least_one_key() {
+fn list_prefix_against_chunks_bucket_returns_at_least_one_key() {
     let mut client = S3Client::new(Bucket::Chunks);
-    let body = client.list_prefix("KDOX/", None, None, None).await.unwrap();
+    let body = client.list_prefix("KDOX/", None, None, None).unwrap();
     assert!(first_tag(&body, "Key").is_some(), "expected at least one <Key> in {body:?}");
 }
 
-#[tokio::test]
+#[test]
 #[ignore]
-async fn get_object_on_first_listed_key_returns_bytes() {
+fn get_object_on_first_listed_key_returns_bytes() {
     let mut client = S3Client::new(Bucket::Chunks);
-    let listing = client.list_prefix("KDOX/", None, None, None).await.unwrap();
+    let listing = client.list_prefix("KDOX/", None, None, None).unwrap();
     let key = first_tag(&listing, "Key").expect("listing should contain at least one key");
 
-    let bytes = client.get_object(&key).await.unwrap();
+    let bytes = client.get_object(&key).unwrap();
     assert!(!bytes.is_empty(), "object body for {key} should not be empty");
 }
 
-#[tokio::test]
+#[test]
 #[ignore]
-async fn two_sequential_get_object_calls_succeed_over_one_connection() {
+fn two_sequential_get_object_calls_succeed_over_one_connection() {
     let mut client = S3Client::new(Bucket::Chunks);
-    let listing = client.list_prefix("KDOX/", None, None, None).await.unwrap();
+    let listing = client.list_prefix("KDOX/", None, None, None).unwrap();
     let key = first_tag(&listing, "Key").expect("listing should contain at least one key");
 
-    let first = client.get_object(&key).await.unwrap();
-    let second = client.get_object(&key).await.unwrap();
+    let first = client.get_object(&key).unwrap();
+    let second = client.get_object(&key).unwrap();
     assert_eq!(first.as_ref(), second.as_ref(), "fetching the same key twice should be idempotent");
 }
 
 /// The one test that can catch an encoding bug the unit tests would agree
 /// with: a real S3 continuation token exercises `=`, `+`, `/` against the
 /// live service, not just our own parser's understanding of RFC 3986.
-#[tokio::test]
+#[test]
 #[ignore]
-async fn list_prefix_with_continuation_token_from_a_truncated_page_succeeds() {
+fn list_prefix_with_continuation_token_from_a_truncated_page_succeeds() {
     let mut client = S3Client::new(Bucket::Chunks);
-    let first_page = client.list_prefix("KDOX/", None, None, None).await.unwrap();
+    let first_page = client.list_prefix("KDOX/", None, None, None).unwrap();
 
     let is_truncated = first_tag(&first_page, "IsTruncated").as_deref() == Some("true");
     assert!(is_truncated, "expected the unfiltered KDOX/ prefix to be truncated (>1000 keys)");
     let token = first_tag(&first_page, "NextContinuationToken")
         .expect("truncated listing should carry a NextContinuationToken");
 
-    let second_page = client.list_prefix("KDOX/", None, Some(&token), None).await.unwrap();
+    let second_page = client.list_prefix("KDOX/", None, Some(&token), None).unwrap();
     assert!(first_tag(&second_page, "Key").is_some(), "second page should contain keys too");
 }
 
-#[tokio::test]
+#[test]
 #[ignore]
-async fn list_prefix_with_delimiter_groups_by_common_prefix() {
+fn list_prefix_with_delimiter_groups_by_common_prefix() {
     // The chunks bucket's real key layout is `SITE/<volume-seq>/<timestamp>-
     // <n>-<kind>` (confirmed live 2026-07-31; corrects an earlier assumption
     // of `SITE/YYYY/MM/DD/HH/...` recorded here and in `current_hour_anchor`
@@ -81,23 +81,23 @@ async fn list_prefix_with_delimiter_groups_by_common_prefix() {
     // `<CommonPrefixes>`, which is what `S3Poller::list_volume_folders`
     // relies on to enumerate volumes without paging through every chunk.
     let mut client = S3Client::new(Bucket::Chunks);
-    let body = client.list_prefix("KDOX/", None, None, Some("/")).await.unwrap();
+    let body = client.list_prefix("KDOX/", None, None, Some("/")).unwrap();
     let text = std::str::from_utf8(&body).unwrap();
     assert!(text.contains("<CommonPrefixes>"), "expected CommonPrefixes grouping in {text}");
     assert!(!text.contains("<Contents>"), "delimiter=/ on SITE/ should yield no flat Contents");
 }
 
-#[tokio::test]
+#[test]
 #[ignore]
-async fn archive_bucket_answers_both_request_shapes() {
+fn archive_bucket_answers_both_request_shapes() {
     // The archive bucket's key layout is `YYYY/MM/DD/SITE/...` — the reverse
     // of the chunks bucket's site-then-volume layout — confirmed live
     // (2026-07-29). Worth carrying forward to whatever `ChunkSource`
     // eventually consumes this bucket (ADR-0014 open question 2).
     let mut client = S3Client::new(Bucket::Archive);
-    let listing = client.list_prefix("2026/07/29/KDOX/", None, None, None).await.unwrap();
+    let listing = client.list_prefix("2026/07/29/KDOX/", None, None, None).unwrap();
     let key = first_tag(&listing, "Key").expect("archive listing should contain at least one key");
 
-    let bytes = client.get_object(&key).await.unwrap();
+    let bytes = client.get_object(&key).unwrap();
     assert!(!bytes.is_empty(), "archive object body for {key} should not be empty");
 }

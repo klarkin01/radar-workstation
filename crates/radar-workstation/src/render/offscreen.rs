@@ -29,13 +29,13 @@ use super::Scene;
 
 fn try_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = pollster_block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+    let adapter = radar_workstation::rt::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::LowPower,
         force_fallback_adapter: false,
         ..Default::default()
     }))
     .ok()?;
-    pollster_block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+    radar_workstation::rt::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("overlay offscreen test device"),
         required_features: wgpu::Features::empty(),
         required_limits: wgpu::Limits::downlevel_defaults(),
@@ -44,27 +44,6 @@ fn try_device() -> Option<(wgpu::Device, wgpu::Queue)> {
         trace: wgpu::Trace::Off,
     }))
     .ok()
-}
-
-/// A tiny blocking executor, same shape as `render::radar::tests`' copy —
-/// no async runtime, no `unsafe`.
-fn pollster_block_on<F: std::future::Future>(fut: F) -> F::Output {
-    use std::task::{Context, Poll, Wake};
-
-    struct Noop;
-    impl Wake for Noop {
-        fn wake(self: Arc<Self>) {}
-    }
-
-    let waker = Arc::new(Noop).into();
-    let mut cx = Context::from_waker(&waker);
-    let mut fut = Box::pin(fut);
-    loop {
-        if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
-            return v;
-        }
-        std::thread::yield_now();
-    }
 }
 
 fn read_texture(device: &wgpu::Device, queue: &wgpu::Queue, mut encoder: wgpu::CommandEncoder, texture: &wgpu::Texture, size: u32) -> Vec<u8> {
