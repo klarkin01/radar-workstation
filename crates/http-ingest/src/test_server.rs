@@ -1,20 +1,22 @@
 //! `#[cfg(test)]`-only scripted plaintext TCP server (D-d). Never compiled
-//! into a release build; `S3Client` never speaks plaintext.
+//! into a release build; `S3Client` never speaks plaintext. One thread
+//! accepts, and one thread serves each connection.
 
 #![cfg(test)]
 
-use std::net::SocketAddr;
+use std::io::{Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
-
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
 
 pub(crate) enum Action {
     Write(Vec<u8>),
     /// Sleep past the test's configured timeout, then drop the connection.
     StallThenClose(Duration),
+    /// Write `bytes` one at a time, `every` apart.
+    Drip { bytes: Vec<u8>, every: Duration },
     Close,
 }
 
@@ -31,22 +33,23 @@ pub(crate) struct TestServer {
 impl TestServer {
     /// Starts a listener that accepts exactly `scripts.len()` connections,
     /// running each connection's script in order.
-    pub(crate) async fn start(scripts: Vec<ConnectionScript>) -> Self {
-        let listener = TcpListener::bind("127.0.0.1:0").await.expect("listener should bind");
+    pub(crate) fn start(scripts: Vec<ConnectionScript>) -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("listener should bind");
         let addr = listener.local_addr().expect("listener should report an address");
         let requests = Arc::new(Mutex::new(Vec::new()));
         let accept_count = Arc::new(AtomicUsize::new(0));
 
         let requests_task = requests.clone();
         let accept_count_task = accept_count.clone();
-        tokio::spawn(async move {
+        thread::spawn(move || {
             for script in scripts {
-                let (stream, _) = match listener.accept().await {
+                let (stream, _) = match listener.accept() {
                     Ok(v) => v,
                     Err(_) => return,
                 };
                 accept_count_task.fetch_add(1, Ordering::SeqCst);
-                tokio::spawn(handle_connection(stream, requests_task.clone(), script));
+                let requests = requests_task.clone();
+                thread::spawn(move || handle_connection(stream, requests, script));
             }
         });
 
@@ -62,12 +65,12 @@ impl TestServer {
     }
 }
 
-async fn handle_connection(mut stream: TcpStream, requests: Arc<Mutex<Vec<Vec<u8>>>>, script: ConnectionScript) {
+fn handle_connection(mut stream: TcpStream, requests: Arc<Mutex<Vec<Vec<u8>>>>, script: ConnectionScript) {
     for actions in script {
         let mut buf = Vec::new();
         let mut tmp = [0u8; 4096];
         loop {
-            match stream.read(&mut tmp).await {
+            match stream.read(&mut tmp) {
                 Ok(0) => {
                     requests.lock().expect("mutex not poisoned").push(buf);
                     return;
@@ -86,12 +89,20 @@ async fn handle_connection(mut stream: TcpStream, requests: Arc<Mutex<Vec<Vec<u8
         for action in actions {
             match action {
                 Action::Write(bytes) => {
-                    if stream.write_all(&bytes).await.is_err() {
+                    if stream.write_all(&bytes).is_err() {
                         return;
                     }
                 }
+                Action::Drip { bytes, every } => {
+                    for byte in bytes {
+                        if stream.write_all(&[byte]).is_err() {
+                            return;
+                        }
+                        thread::sleep(every);
+                    }
+                }
                 Action::StallThenClose(dur) => {
-                    tokio::time::sleep(dur).await;
+                    thread::sleep(dur);
                     return;
                 }
                 Action::Close => return,

@@ -22,6 +22,13 @@ decoded by owned code, placed by a built-in station table the operator can exten
 layer 7, time-matched to the loop ([ADR-0035](docs/adr/0035-surface-observations.md),
 `design/surface-obs.md`). Placefiles are deferred to post-v1.0
 ([ADR-0034](docs/adr/0034-placefiles-deferred.md)).
+
+**Next: removing tokio.** The async runtime is being replaced by std threads, blocking
+`std::net` and synchronous rustls, with no new dependencies. Why:
+[`design/tokio-spike.md`](design/tokio-spike.md). What has to be done, including making
+the concurrency code modular first:
+[`design/tokio-removal-spike.md`](design/tokio-removal-spike.md). The implementation plan
+follows. Archive playback (Stage 6a D2–D4) and runtime site change (Stage 7) come after.
 `cargo run --release -- KDOX` opens a window and draws the radar over a map: it polls the
 live chunk stream, decodes and assembles volumes, **grids every in-scope product for
 every sweep and derives Echo Tops/VIL for every completed volume**, and draws the

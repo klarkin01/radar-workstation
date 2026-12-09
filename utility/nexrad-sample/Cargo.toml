@@ -17,7 +17,6 @@ path = "src/bin/decode_sample.rs"
 nexrad-decoder = { path = "../../crates/nexrad-decoder" }
 radar-workstation = { path = "../../crates/radar-workstation" }
 http-ingest = { path = "../../crates/http-ingest" }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "fs", "time"] }
 
 [dev-dependencies]
 tempfile = "3"

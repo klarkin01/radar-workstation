@@ -211,7 +211,7 @@ pub struct LoadReport {
 }
 
 /// The built-in table merged with the operator file at `user_path` (when
-/// given). Read once, at obs task start, on `spawn_blocking`.
+/// given). Read once, at obs task start, on the obs thread.
 pub fn load(user_path: Option<&Path>) -> (Table, LoadReport, Vec<Event>) {
     let mut events = Vec::new();
     let (builtin, _) = parse(BUILTIN);

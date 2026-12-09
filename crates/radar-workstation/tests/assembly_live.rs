@@ -17,44 +17,79 @@
 //!   RADAR_LIVE_SITE=KTLX cargo test -p radar-workstation --test assembly_live \
 //!     cut_identity -- --ignored --nocapture
 
-use std::sync::Arc;
+use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
+use http_ingest::AbortHandle;
 use nexrad_decoder::{ProductKind, VcpDefinition, VolumeStatus};
 use radar_workstation::assembly::{self, AssemblyConfig, AssemblyEvent, VolumeAssembler, CUT_ANGLE_TOLERANCE_DEG};
 use radar_workstation::compute::cut::{cut_key, range_extent_m};
 use radar_workstation::compute::{grid, DisplayProduct};
 use radar_workstation::ingest::s3_poll::{IngestStatus, S3Poller, DEFAULT_POLL_INTERVAL};
-use radar_workstation::ingest::ChunkEnvelope;
+use radar_workstation::ingest::{ChunkEnvelope, ChunkSink};
+use radar_workstation::rt;
+use radar_workstation::sites::Site;
 use radar_workstation::state::{AppState, RetentionPolicy};
 
 const LIVE_TEST_SITE: &str = "KDOX";
 const OVERALL_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 
-#[tokio::test]
+/// A [`ChunkSink`] that hands each chunk to a closure.
+struct FnSink<F>(F);
+
+impl<F: FnMut(ChunkEnvelope) -> ControlFlow<()>> ChunkSink for FnSink<F> {
+    fn chunk(&mut self, envelope: ChunkEnvelope) -> ControlFlow<()> {
+        (self.0)(envelope)
+    }
+
+    fn idle(&mut self, _now: Instant) {}
+}
+
+/// Runs a live `S3Poller` for `site` on this thread, handing each chunk to
+/// `on_chunk`, until `on_chunk` breaks (`true`) or [`OVERALL_TIMEOUT`]
+/// passes (`false`). The timeout stops the poller the way `Pipeline` does:
+/// shutdown, then abort.
+fn poll_live(site: &'static Site, mut on_chunk: impl FnMut(ChunkEnvelope) -> ControlFlow<()>) -> bool {
+    let abort = AbortHandle::new();
+    let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks).with_abort(abort.clone());
+    let (status, status_reader) = rt::watch(IngestStatus::default());
+    let poller = S3Poller::new(site.id, client, status);
+    let app_state = AppState::new(site, status_reader, RetentionPolicy::default());
+
+    let (trigger, shutdown) = rt::shutdown();
+    let (done, done_signal) = rt::shutdown();
+    let timer = rt::spawn("rw-test-timer", move || {
+        if done_signal.sleep(OVERALL_TIMEOUT).is_some() {
+            trigger.trigger();
+            abort.abort();
+        }
+    })
+    .expect("timer thread");
+
+    let mut completed = false;
+    let mut sink = FnSink(|envelope| {
+        let flow = on_chunk(envelope);
+        completed |= flow.is_break();
+        flow
+    });
+    poller.run(&app_state, &shutdown, DEFAULT_POLL_INTERVAL, &mut sink);
+    done.trigger();
+    timer.join().expect("timer thread");
+    completed
+}
+
+#[test]
 #[ignore]
-async fn polls_a_real_site_to_one_complete_volume() {
-    let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
+fn polls_a_real_site_to_one_complete_volume() {
     let site = radar_workstation::sites::by_id(LIVE_TEST_SITE).expect("site in bundled table");
-    let (status_tx, ingest_rx) = tokio::sync::watch::channel(IngestStatus::default());
-    let poller = S3Poller::new(LIVE_TEST_SITE, client, status_tx);
-    let app_state = Arc::new(AppState::new(site, ingest_rx, RetentionPolicy::default()));
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-
-    let (chunk_tx, chunk_rx) = tokio::sync::mpsc::channel::<ChunkEnvelope>(32);
-    let (event_tx, mut event_rx) = tokio::sync::mpsc::channel::<AssemblyEvent>(256);
-
-    let poll_task =
-        tokio::spawn(poller.run(chunk_tx, Arc::clone(&app_state), shutdown_rx.clone(), DEFAULT_POLL_INTERVAL));
-    let assembly_task =
-        tokio::spawn(assembly::run(chunk_rx, event_tx, AssemblyConfig::default(), shutdown_rx));
+    let mut assembler = VolumeAssembler::new(AssemblyConfig::default());
 
     let start = Instant::now();
     let mut time_to_first_sweep: Option<Duration> = None;
     let mut sweep_count = 0usize;
 
-    let result = tokio::time::timeout(OVERALL_TIMEOUT, async {
-        while let Some(event) = event_rx.recv().await {
+    let completed = poll_live(site, |envelope| {
+        for event in assembly::decode_and_ingest(&mut assembler, envelope, Instant::now()) {
             match event {
                 AssemblyEvent::SweepClosed { sweep, .. } => {
                     sweep_count += 1;
@@ -79,7 +114,7 @@ async fn polls_a_real_site_to_one_complete_volume() {
                         start.elapsed(),
                     );
                     if volume.status == VolumeStatus::Complete {
-                        return;
+                        return ControlFlow::Break(());
                     }
                 }
                 AssemblyEvent::LateRadialsDiscarded { elevation_number, count } => {
@@ -90,13 +125,10 @@ async fn polls_a_real_site_to_one_complete_volume() {
                 }
             }
         }
-    })
-    .await;
+        ControlFlow::Continue(())
+    });
 
-    poll_task.abort();
-    assembly_task.abort();
-
-    result.expect("timed out waiting for a Complete VolumeClosed event");
+    assert!(completed, "timed out waiting for a Complete VolumeClosed event");
     println!(
         "time_to_first_sweep={:?} sweep_count={sweep_count}",
         time_to_first_sweep.expect("at least one SweepClosed before VolumeClosed")
@@ -124,76 +156,69 @@ struct CutRow {
 /// 2. at every split-cut angle, the surveillance REF (no VEL) reaches at
 ///    least as far as the Doppler REF.
 ///
-/// Drives `VolumeAssembler` directly rather than through `assembly::run`,
+/// Drives `VolumeAssembler` directly rather than through the pipeline's chain,
 /// because the check needs the decoded VCP definition, which assembly does
 /// not publish. A failure does not reopen D-2: the measured-angle fallback
 /// covers it (the frame shows as lacking the tilt, never wrong).
-#[tokio::test]
+#[test]
 #[ignore]
-async fn cut_identity_facts_hold_on_a_live_volume() {
+fn cut_identity_facts_hold_on_a_live_volume() {
     let site_id = std::env::var("RADAR_LIVE_SITE").unwrap_or_else(|_| LIVE_TEST_SITE.to_string());
-    let client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
     let site = radar_workstation::sites::by_id(&site_id).expect("site in bundled table");
-    let (status_tx, ingest_rx) = tokio::sync::watch::channel(IngestStatus::default());
-    let poller = S3Poller::new(site.id, client, status_tx);
-    let app_state = Arc::new(AppState::new(site, ingest_rx, RetentionPolicy::default()));
-    let (_shutdown_tx, shutdown_rx) = tokio::sync::watch::channel(false);
-    let (chunk_tx, mut chunk_rx) = tokio::sync::mpsc::channel::<ChunkEnvelope>(32);
-    let poll_task = tokio::spawn(poller.run(chunk_tx, Arc::clone(&app_state), shutdown_rx, DEFAULT_POLL_INTERVAL));
 
     let mut assembler = VolumeAssembler::new(AssemblyConfig::default());
     let mut vcp: Option<VcpDefinition> = None;
     let mut rows: Vec<CutRow> = Vec::new();
+    let mut vcp_number = 0;
 
-    let result = tokio::time::timeout(OVERALL_TIMEOUT, async {
-        while let Some(envelope) = chunk_rx.recv().await {
-            let Ok(bytes) = radar_workstation::decompress_chunk(&envelope.raw_bytes, envelope.kind) else { continue };
-            let events = if envelope.kind == radar_workstation::ChunkKind::Start {
-                vcp = nexrad_decoder::parse_metadata_stream(&bytes).ok().and_then(|m| m.vcp);
-                rows.clear();
-                assembler.on_start_chunk(vcp.clone(), Instant::now())
-            } else {
-                let Ok(radials) = nexrad_decoder::parse_radial_stream(&bytes) else { continue };
-                assembler.on_chunk(envelope.kind, radials, Instant::now())
-            };
-            for event in events {
-                match event {
-                    AssemblyEvent::SweepClosed { sweep, cut_deg, .. } => {
-                        let commanded_deg = vcp.as_ref().and_then(|v| {
-                            v.elevations.get((sweep.elevation_number as usize).wrapping_sub(1)).map(|c| c.elevation_deg)
-                        });
-                        let ref_range_m = grid::grid_sweep(&sweep, DisplayProduct::Reflectivity, cut_deg)
-                            .map(|(g, _)| range_extent_m(&g));
-                        let has_vel = sweep.radials.iter().any(|r| r.products.contains_key(&ProductKind::Vel));
-                        let mut angles: Vec<f32> = sweep.radials.iter().map(|r| r.elevation_deg).collect();
-                        angles.sort_by(f32::total_cmp);
-                        let measured_deg = angles.get(angles.len() / 2).copied().unwrap_or(sweep.elevation_deg);
-                        rows.push(CutRow {
-                            elevation_number: sweep.elevation_number,
-                            first_radial_deg: sweep.elevation_deg,
-                            measured_deg,
-                            commanded_deg,
-                            cut_deg,
-                            ref_range_m,
-                            has_vel,
-                        });
-                    }
-                    AssemblyEvent::VolumeClosed { volume } => {
-                        println!("VolumeClosed: vcp={} status={:?} sweeps={} message5={}", volume.vcp_number, volume.status, volume.sweeps.len(), vcp.is_some());
-                        if volume.status == VolumeStatus::Complete && vcp.is_some() {
-                            return volume.vcp_number;
-                        }
-                        rows.clear();
-                    }
-                    _ => {}
+    let completed = poll_live(site, |envelope| {
+        let Ok(bytes) = radar_workstation::decompress_chunk(&envelope.raw_bytes, envelope.kind) else {
+            return ControlFlow::Continue(());
+        };
+        let events = if envelope.kind == radar_workstation::ChunkKind::Start {
+            vcp = nexrad_decoder::parse_metadata_stream(&bytes).ok().and_then(|m| m.vcp);
+            rows.clear();
+            assembler.on_start_chunk(vcp.clone(), Instant::now())
+        } else {
+            let Ok(radials) = nexrad_decoder::parse_radial_stream(&bytes) else { return ControlFlow::Continue(()) };
+            assembler.on_chunk(envelope.kind, radials, Instant::now())
+        };
+        for event in events {
+            match event {
+                AssemblyEvent::SweepClosed { sweep, cut_deg, .. } => {
+                    let commanded_deg = vcp.as_ref().and_then(|v| {
+                        v.elevations.get((sweep.elevation_number as usize).wrapping_sub(1)).map(|c| c.elevation_deg)
+                    });
+                    let ref_range_m = grid::grid_sweep(&sweep, DisplayProduct::Reflectivity, cut_deg)
+                        .map(|(g, _)| range_extent_m(&g));
+                    let has_vel = sweep.radials.iter().any(|r| r.products.contains_key(&ProductKind::Vel));
+                    let mut angles: Vec<f32> = sweep.radials.iter().map(|r| r.elevation_deg).collect();
+                    angles.sort_by(f32::total_cmp);
+                    let measured_deg = angles.get(angles.len() / 2).copied().unwrap_or(sweep.elevation_deg);
+                    rows.push(CutRow {
+                        elevation_number: sweep.elevation_number,
+                        first_radial_deg: sweep.elevation_deg,
+                        measured_deg,
+                        commanded_deg,
+                        cut_deg,
+                        ref_range_m,
+                        has_vel,
+                    });
                 }
+                AssemblyEvent::VolumeClosed { volume } => {
+                    println!("VolumeClosed: vcp={} status={:?} sweeps={} message5={}", volume.vcp_number, volume.status, volume.sweeps.len(), vcp.is_some());
+                    if volume.status == VolumeStatus::Complete && vcp.is_some() {
+                        vcp_number = volume.vcp_number;
+                        return ControlFlow::Break(());
+                    }
+                    rows.clear();
+                }
+                _ => {}
             }
         }
-        0
-    })
-    .await;
-    poll_task.abort();
-    let vcp_number = result.expect("timed out waiting for a Complete volume that began with a -S chunk");
+        ControlFlow::Continue(())
+    });
+    assert!(completed, "timed out waiting for a Complete volume that began with a -S chunk");
 
     println!("site={} vcp={vcp_number}", site.id);
     println!("el  first rad  median    commanded  cut     REF range   VEL");

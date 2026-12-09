@@ -11,9 +11,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use radar_workstation::obs::{self, stations, task};
 
-#[tokio::test]
+#[test]
 #[ignore]
-async fn one_real_fetch_for_kdox_decodes_and_places_reports() {
+fn one_real_fetch_for_kdox_decodes_and_places_reports() {
     let site = radar_workstation::sites::by_id("KDOX").unwrap();
     let (table, _, events) = stations::load(None);
     assert!(events.is_empty(), "{events:?}");
@@ -22,7 +22,7 @@ async fn one_real_fetch_for_kdox_decodes_and_places_reports() {
 
     let ids: Vec<&str> = placed.iter().take(task::BATCH).map(|s| s.id.as_str()).collect();
     let mut client = http_ingest::AwcClient::new();
-    let body = client.metar(&ids, task::POLL_HOURS).await.expect("AWC answered");
+    let body = client.metar(&ids, task::POLL_HOURS).expect("AWC answered");
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs() as i64;
     let decoded = task::decode_all(&[body], now);
 

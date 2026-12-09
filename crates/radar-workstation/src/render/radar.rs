@@ -835,13 +835,13 @@ mod tests {
 
     fn try_device() -> Option<(wgpu::Device, wgpu::Queue)> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = pollster_block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        let adapter = radar_workstation::rt::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
             power_preference: wgpu::PowerPreference::LowPower,
             force_fallback_adapter: false,
             ..Default::default()
         }))
         .ok()?;
-        pollster_block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        radar_workstation::rt::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("radar test device"),
             required_features: wgpu::Features::empty(),
             required_limits: wgpu::Limits::downlevel_defaults(),
@@ -850,29 +850,6 @@ mod tests {
             trace: wgpu::Trace::Off,
         }))
         .ok()
-    }
-
-    /// A tiny blocking executor so the test needs no async runtime — and no
-    /// `unsafe` (the `std::task::Wake` trait and `Box::pin` are the safe
-    /// path; `render/` carries no `unsafe`, test code included).
-    fn pollster_block_on<F: std::future::Future>(fut: F) -> F::Output {
-        use std::sync::Arc;
-        use std::task::{Context, Poll, Wake};
-
-        struct Noop;
-        impl Wake for Noop {
-            fn wake(self: Arc<Self>) {}
-        }
-
-        let waker = Arc::new(Noop).into();
-        let mut cx = Context::from_waker(&waker);
-        let mut fut = Box::pin(fut);
-        loop {
-            if let Poll::Ready(v) = fut.as_mut().poll(&mut cx) {
-                return v;
-            }
-            std::thread::yield_now();
-        }
     }
 
     #[test]

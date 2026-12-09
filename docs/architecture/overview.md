@@ -8,7 +8,9 @@ made here, see [PHILOSOPHY.md](../PHILOSOPHY.md).*
 > [README.md](../../README.md#status), so this document does not repeat it. In short,
 > as of 2026-11-27, Stages 0–5, Stage 6a Parts A–C and D1, and surface observations
 > (layer 7, Stage 6 as revised, ADR-0035) are built. Placefiles are deferred to post-v1.0
-> (ADR-0034). Layer 2
+> (ADR-0034). As of 2026-12-02, the next work item is removing tokio
+> (`design/tokio-removal-spike.md`). The stack table below describes the code as it is
+> today. Layer 2
 > (terrain imagery tiles) is **deferred out of v1.0 entirely** (ADR-0027), so v1.0
 > ships a vector-only basemap.
 

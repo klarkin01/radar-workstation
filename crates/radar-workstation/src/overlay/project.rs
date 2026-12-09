@@ -1,7 +1,7 @@
 //! Projecting the bundled geometry into the render loop's world frame
 //! (S5-c/S5-e, ADR-0025 §4). Pure: no GPU, no window. Called once, at
 //! renderer init, behind [`project`] — a plain function, so moving the call
-//! onto `spawn_blocking` later (Stage 7, once the site can change at
+//! onto a worker thread later (Stage 7, once the site can change at
 //! runtime) touches only the call site, not this code.
 
 use crate::compute::geometry::az_eq_project;

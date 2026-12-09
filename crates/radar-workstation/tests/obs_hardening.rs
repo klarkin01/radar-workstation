@@ -137,7 +137,7 @@ fn decode_time_stays_under_a_generous_ceiling() {
     let per_line = start.elapsed() / (10 * lines.len() as u32);
     println!("metar::decode: {per_line:?} per line over {} corpus lines", lines.len());
     // One poll at the densest measured site is ~650 reports; even at 50 µs
-    // each that is 33 ms of `spawn_blocking`, off the render loop.
+    // each that is 33 ms on the obs thread, off the render loop.
     assert!(per_line < Duration::from_micros(50), "{per_line:?} per line");
 }
 

@@ -22,13 +22,26 @@ fn assert_output_file_does_not_exist(output_path: &Path) {
     assert!(!output_path.exists(), "output file should not be created on failure");
 }
 
-#[tokio::test]
+/// A chunk key that exists now. The chunk bucket keeps objects for only ~48 h
+/// (CLAUDE.md), so a hard-coded key goes stale within days; ask the bucket
+/// for its first listed key instead.
+fn current_chunk_url() -> String {
+    let mut client = http_ingest::S3Client::new(http_ingest::Bucket::Chunks);
+    let listing = client.list_prefix("KDOX/", None, None, None).expect("listing should succeed");
+    let key = std::str::from_utf8(&listing)
+        .ok()
+        .and_then(|xml| xml.split("<Key>").nth(1)?.split("</Key>").next())
+        .expect("listing should contain at least one <Key>");
+    format!("https://{}/{key}", http_ingest::Bucket::Chunks.host())
+}
+
+#[test]
 #[ignore]
-async fn download_sample_writes_a_file_for_a_successful_response() {
-    let url = "https://unidata-nexrad-level2-chunks.s3.amazonaws.com/KDOX/1/20260727-164425-001-S";
+fn download_sample_writes_a_file_for_a_successful_response() {
+    let url = current_chunk_url();
     let (output_path, _temp_dir) = create_output_path("sample.bin");
 
-    let result = download_sample(url, &output_path).await;
+    let result = download_sample(&url, &output_path);
 
     assert!(result.is_ok(), "download should succeed for a real key: {result:?}");
     assert_eq!(result.unwrap(), output_path);
@@ -36,13 +49,13 @@ async fn download_sample_writes_a_file_for_a_successful_response() {
     assert!(!fs::read(&output_path).expect("file should be readable").is_empty());
 }
 
-#[tokio::test]
+#[test]
 #[ignore]
-async fn download_sample_returns_an_error_for_a_non_success_status() {
+fn download_sample_returns_an_error_for_a_non_success_status() {
     let url = "https://unidata-nexrad-level2-chunks.s3.amazonaws.com/KDOX/does-not-exist";
     let (output_path, _temp_dir) = create_output_path("missing.bin");
 
-    let result = download_sample(url, &output_path).await;
+    let result = download_sample(url, &output_path);
 
     assert_eq!(result.unwrap_err(), AcquisitionError::BadStatusCode(404));
     assert_output_file_does_not_exist(&output_path);

@@ -28,6 +28,12 @@ allow = [
 # Duplicates are assessed in docs/dependency-inventory.md (Stage 4 render
 # stack addendum); warn, do not skip.
 multiple-versions = "warn"
+# The pipeline runs on std threads and blocking I/O (ADR-0036). A dependency
+# that pulls an async runtime back in fails CI here, and the owner decides.
+deny = [
+    { crate = "tokio", reason = "replaced by std threads and blocking std::net (ADR-0036)" },
+    { crate = "tokio-rustls", reason = "replaced by synchronous rustls (ADR-0036)" },
+]
 
 [advisories]
 yanked = "deny"

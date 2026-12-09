@@ -1,6 +1,6 @@
 # Plan — Stage 6a checkpoint: catch up, clean up, and resume time handling
 
-**Status:** in progress — Part (a) A1–A7 done 2026-11-21 (A1 open items: supply-chain advisories, an on-screen look, budget sign-off); A8 (merge) is the developer's
+**Status:** in progress — Part (a) A1–A7 done 2026-11-21 (A1 open items: supply-chain advisories, an on-screen look, budget sign-off); A8 (merge) is the developer's. **No longer the ordering of the work** as of 2026-12-02. The next work item is the tokio removal (`design/tokio-removal-spike.md`)
 **Date:** 2026-11-21
 **Audited:** branch `time_handling` at `343c44a`, against `main` at `baf2d2d`
 (working tree: `QUICK-START.md` untracked; nothing else modified)

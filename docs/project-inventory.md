@@ -41,6 +41,11 @@ design, or estimate effort in hours.
 > from METAR ([ADR-0035](adr/0035-surface-observations.md), `design/surface-obs.md`),
 > built. Item 23 below is superseded accordingly.
 >
+> **Extended 2026-12-02.** The next work item is **removing tokio**, ahead of Stage 6a
+> D2–D4 and Stage 7: [`design/tokio-spike.md`](../design/tokio-spike.md) (why) and
+> [`design/tokio-removal-spike.md`](../design/tokio-removal-spike.md) (the work list).
+> `stage-6a-checkpoint.md` is no longer the ordering of the work.
+>
 > This document's numbers (test counts, LOC, package counts,
 > open-question counts) reflect the `668b1ca` snapshot and are not re-audited here; each
 > plan's own Results section is the current source of truth for its stage, the same

@@ -7,8 +7,9 @@
 //! clock access. `now` is a parameter on every call rather than read
 //! internally, which is what makes the watchdog timeout — the one
 //! ADR-0012 exit path that would otherwise need a real ten-minute wait to
-//! test — an ordinary unit test. [`run`] is the async wrapper that reads
-//! chunks off a channel and drives the watchdog on a timer; it stays a thin
+//! test — an ordinary unit test. [`decode_and_ingest`] is the one step
+//! between a raw chunk and the core; the chain that calls it and drives the
+//! watchdog every [`TICK_INTERVAL`] is `pipeline::chain`, which stays a thin
 //! shell around the core on purpose — if it grows logic, that logic belongs
 //! above instead.
 
@@ -370,11 +371,11 @@ impl VolumeAssembler {
     }
 }
 
-/// How often [`run`] drives [`VolumeAssembler::on_tick`] independently of
-/// chunk arrivals. Well under the watchdog timeout so a stalled volume is
+/// How often the chain (`pipeline::chain`) drives
+/// [`VolumeAssembler::on_tick`] independently of chunk arrivals. Well under the watchdog timeout so a stalled volume is
 /// noticed promptly rather than only on the next chunk (which may never
 /// come — that is exactly the case the watchdog exists for).
-const TICK_INTERVAL: Duration = Duration::from_secs(30);
+pub(crate) const TICK_INTERVAL: Duration = Duration::from_secs(30);
 
 /// Decode and feed one raw chunk to `assembler`, using `now` for both the
 /// decode-failure path and the successful `on_chunk` call.
@@ -384,7 +385,7 @@ const TICK_INTERVAL: Duration = Duration::from_secs(30);
 /// dropping one chunk (a bounded gap, exactly like a chunk that never
 /// arrived at all) satisfies that. Making the failure *observable* is
 /// S1-W3c's typed event/logging work, not duplicated here ahead of it.
-fn decode_and_ingest(
+pub fn decode_and_ingest(
     assembler: &mut VolumeAssembler,
     envelope: crate::ingest::ChunkEnvelope,
     now: Instant,
@@ -404,38 +405,6 @@ fn decode_and_ingest(
         return Vec::new();
     };
     assembler.on_chunk(envelope.kind, radials, now)
-}
-
-/// Drives a [`VolumeAssembler`] from a channel of raw chunks, decoding each
-/// one and forwarding assembly events to `tx`. Returns when `rx` closes,
-/// `tx`'s receiver is dropped, or `shutdown` publishes `true` (S2-W2 §4.2) —
-/// checked promptly via `select!` rather than only at the next chunk or tick,
-/// which may not come for a while (that's exactly the case the watchdog
-/// exists for).
-pub async fn run(
-    mut rx: tokio::sync::mpsc::Receiver<crate::ingest::ChunkEnvelope>,
-    tx: tokio::sync::mpsc::Sender<AssemblyEvent>,
-    config: AssemblyConfig,
-    mut shutdown: tokio::sync::watch::Receiver<bool>,
-) {
-    let mut assembler = VolumeAssembler::new(config);
-    let mut ticker = tokio::time::interval(TICK_INTERVAL);
-
-    loop {
-        let events = tokio::select! {
-            chunk = rx.recv() => {
-                let Some(envelope) = chunk else { return };
-                decode_and_ingest(&mut assembler, envelope, Instant::now())
-            }
-            _ = ticker.tick() => assembler.on_tick(Instant::now()),
-            _ = shutdown.wait_for(|s| *s) => return,
-        };
-        for event in events {
-            if tx.send(event).await.is_err() {
-                return;
-            }
-        }
-    }
 }
 
 #[cfg(test)]

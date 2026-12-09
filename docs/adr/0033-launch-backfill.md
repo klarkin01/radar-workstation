@@ -27,6 +27,7 @@ already reads.
 
 ### 1. Live first, then backfill behind it
 
+<!-- corrected 2026-12-04: the < 2 s target did not follow from this; see Erratum -->
 The cold-start path is unchanged. The newest volume still arrives first, so the
 < 2 s first-render target holds. The live poller hands its cold-start listing and
 anchor to backfill only after the poll that chose the anchor has delivered its
@@ -102,6 +103,7 @@ not move the display. Both properties are tested.
 
 ### 6. Fetch one volume at a time, ask the ring before sending
 
+<!-- corrected 2026-12-04: chunks are now sent as each is fetched, and a retry repeats one request; see Erratum -->
 The fetch loop (`ingest::backfill::fetch`) lists and fetches each target volume
 whole, retrying up to three times, and only then feeds its chunks to the backfill
 assembler in key order. A retry therefore never feeds a volume twice. Newest first
@@ -187,3 +189,38 @@ bounds a KDOX VCP 35 loop at the defaults, as ADR-0030 §1 predicted.
 - **Fetch all targets concurrently.** Rejected: `http-ingest` has no connection
   pool (ADR-0014), and N connections would be N undisclosed-by-default connections.
   The measured 42 s is acceptable.
+
+## Erratum (added 2026-12-04, first-render latency)
+
+§1's claim that an unchanged cold-start path keeps the < 2 s first-render target was
+wrong, and §6's whole-volume fetch was part of the reason
+(`design/first-render-latency-plan.md` §2). The decisions in §1–§5 stand. The anchor is
+still handed to backfill only after the cold-start poll has fed its chunks (live first).
+
+- **Both fetch loops batched.** The live poller downloaded every key of a poll before
+  feeding any of them, and backfill downloaded a whole volume before sending any of it.
+  Elevation 1 closes a few chunks into a volume (the 7th chunk in VCP 35), so the chunk
+  that made the first sweep visible sat in memory behind the rest. First render grew by
+  about 55 ms per chunk already written at launch, to 5.08 s late in a VCP 215 volume.
+- **Per-chunk hand-off.** The live poller now feeds each chunk to its sink as soon as its
+  GET returns and moves its key cursor past it once fed, so a failure at key *k* resumes
+  at *k* with nothing fed twice and nothing skipped. Backfill sends each chunk of an
+  admitted volume as soon as it is fetched. A failed request, a listing or one chunk,
+  retries that request alone, up to three times, so a volume is still never fed twice.
+- **At volume start, the first render is backfill's.** A launch in the first seconds of a
+  volume finds only the `-S` chunk, and the live volume's elevation 1 waits on the radar
+  (about 15 s in VCP 35). With backfill on, its newest volume streams from its first
+  chunk, because there is no earlier volume to settle, and its elevation 1 is the first
+  sweep shown. That frame is the previous volume, 4–7 minutes old, and the status bar's
+  data-age readout says so (ADR-0031). With `history.backfill = false` there is no such
+  frame, and the first render waits on the radar.
+- **Held chunks (§6).** The next volume's chunks are still fetched while the previous one
+  settles. They are held, and sent in order once the volume is admitted. If the ring has
+  no room, they are dropped with the volume. A full ring now wastes the chunks fetched
+  during one settle, not a whole volume's download.
+- **A partial volume can stay (§6).** If a chunk fails every attempt after part of its
+  volume was sent, backfill stops with `Failed` as before, but the part already sent stays
+  in history as an incomplete frame (`complete == None`, no Echo Tops or VIL), the same
+  as a live volume that loses chunks. Before, a failed volume added nothing.
+
+Measured results are in `design/first-render-latency-plan.md` §8.2.

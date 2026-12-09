@@ -2,12 +2,13 @@
 //! Supervised by `pipeline` as its own unit (`TaskKind::Obs`); spawned only
 //! on the windowed path and only when `obs.enabled` is set (D-3, D-13).
 //!
-//! Start: load and place the station table on `spawn_blocking` (an empty
-//! placement means no fetch, ever). Then one launch fetch covering the loop
-//! window, and a fetch every five minutes: batches of station ids, one after
-//! another on one keep-alive connection, decoded on `spawn_blocking`, then
-//! applied with one short write lock. The sleep and every request race the
-//! shutdown `watch`.
+//! Runs on its own thread (`rw-obs`). Start: load and place the station
+//! table (an empty placement means no fetch, ever). Then one launch fetch
+//! covering the loop window, and a fetch every five minutes: batches of
+//! station ids, one after another on one keep-alive connection, decoded,
+//! then applied with one short write lock. The sleeps wait on the shutdown
+//! signal (`rt::Shutdown`), and a request in flight is ended by the client's
+//! abort handle, which `Pipeline::shutdown` aborts.
 //!
 //! **Batching against AWC's silent cap (§13.1).** AWC answers at most 400
 //! entries and says nothing when it truncates — a truncated response is a
@@ -15,20 +16,18 @@
 //! treated as possibly truncated: its batch is halved and each half fetched
 //! once more; a half still at the cap raises `ObsResponseAtCap`.
 
-use std::future::Future;
 use std::hash::{Hash, Hasher};
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use bytes::Bytes;
-use tokio::sync::watch;
 
 use super::metar::{self, Report};
 use super::stations::{self, LoadReport};
 use super::store::{ObsInfo, ObsUpdate, MAX_REPORT_AGE_SECS};
 use super::PlacedStation;
 use crate::event::Event;
+use crate::rt::Shutdown;
 use crate::sites::Site;
 use crate::state::AppState;
 
@@ -50,13 +49,13 @@ pub const REQUEST_GAP: Duration = Duration::from_secs(1);
 pub const AWC_CAP: usize = 400;
 
 /// Where METAR text comes from. `http_ingest::AwcClient` in production; the
-/// offline tests script one.
+/// offline tests script one. Blocking, like `ingest::store::ChunkStore`.
 pub trait MetarSource: Send {
-    fn metar(&mut self, ids: &[&str], hours: u8) -> impl Future<Output = Result<Bytes, http_ingest::Error>> + Send;
+    fn metar(&mut self, ids: &[&str], hours: u8) -> Result<Bytes, http_ingest::Error>;
 }
 
 impl MetarSource for http_ingest::AwcClient {
-    fn metar(&mut self, ids: &[&str], hours: u8) -> impl Future<Output = Result<Bytes, http_ingest::Error>> + Send {
+    fn metar(&mut self, ids: &[&str], hours: u8) -> Result<Bytes, http_ingest::Error> {
         http_ingest::AwcClient::metar(self, ids, hours)
     }
 }
@@ -123,23 +122,9 @@ fn info_from(report: &LoadReport) -> ObsInfo {
     }
 }
 
-/// Re-raise a `spawn_blocking` panic in this task, so `supervise` sees it
-/// and restarts the unit (rather than this task carrying on half-built).
-fn joined<T>(result: Result<T, tokio::task::JoinError>) -> Option<T> {
-    match result {
-        Ok(v) => Some(v),
-        Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
-        Err(_) => None,
-    }
-}
-
 /// Runs until `shutdown` (or at once, when no station is in range).
-pub async fn run<S: MetarSource>(mut source: S, cfg: TaskConfig, state: Arc<AppState>, mut shutdown: watch::Receiver<bool>) {
-    let load_cfg = cfg.clone();
-    let Some((placed, report, events)) = joined(tokio::task::spawn_blocking(move || load_and_place(&load_cfg)).await)
-    else {
-        return;
-    };
+pub fn run<S: MetarSource>(mut source: S, cfg: TaskConfig, state: &AppState, shutdown: &Shutdown) {
+    let (placed, report, events) = load_and_place(&cfg);
     for event in events {
         state.report(event);
     }
@@ -153,7 +138,7 @@ pub async fn run<S: MetarSource>(mut source: S, cfg: TaskConfig, state: Arc<AppS
     let mut last_hash: Option<u64> = None;
     let mut last_undecodable = 0usize;
     loop {
-        let Some(outcome) = poll(&mut source, &ids, hours, &cfg, &state, &mut shutdown).await else { return };
+        let Some(outcome) = poll(&mut source, &ids, hours, &cfg, state, shutdown) else { return };
         hours = POLL_HOURS;
         let at = Instant::now();
 
@@ -166,10 +151,7 @@ pub async fn run<S: MetarSource>(mut source: S, cfg: TaskConfig, state: Arc<AppS
             state.apply_obs(ObsUpdate::Unchanged { at });
         } else if !outcome.bodies.is_empty() {
             let now_unix = (cfg.now_unix)();
-            let bodies = outcome.bodies;
-            let Some(decoded) = joined(tokio::task::spawn_blocking(move || decode_all(&bodies, now_unix)).await) else {
-                return;
-            };
+            let decoded = decode_all(&outcome.bodies, now_unix);
             if decoded.undecodable != last_undecodable {
                 if let (true, Some(sample)) = (decoded.undecodable > 0, &decoded.sample) {
                     state.report(Event::ObsReportsUndecodable { count: decoded.undecodable, sample: sample.clone() });
@@ -195,9 +177,8 @@ pub async fn run<S: MetarSource>(mut source: S, cfg: TaskConfig, state: Arc<AppS
             None => last_hash = Some(hash),
         }
 
-        tokio::select! {
-            _ = tokio::time::sleep(cfg.poll_interval) => {}
-            _ = shutdown.wait_for(|s| *s) => return,
+        if shutdown.sleep(cfg.poll_interval).is_none() {
+            return;
         }
     }
 }
@@ -216,18 +197,18 @@ fn line_count(body: &[u8]) -> usize {
 
 /// One poll: every batch in sequence, with the halving retry. `None` on
 /// shutdown.
-async fn poll<S: MetarSource>(
+fn poll<S: MetarSource>(
     source: &mut S,
     ids: &[String],
     hours: u8,
     cfg: &TaskConfig,
     state: &AppState,
-    shutdown: &mut watch::Receiver<bool>,
+    shutdown: &Shutdown,
 ) -> Option<PollOutcome> {
     let mut out = PollOutcome { bodies: Vec::new(), error: None };
     let mut first = true;
     for batch in ids.chunks(BATCH) {
-        let body = match fetch(source, batch, hours, cfg, &mut first, shutdown).await? {
+        let body = match fetch(source, batch, hours, cfg, &mut first, shutdown)? {
             Ok(b) => b,
             Err(e) => {
                 out.error = Some(e.to_string());
@@ -244,7 +225,7 @@ async fn poll<S: MetarSource>(
         // Possibly truncated: halve and fetch each half once.
         let (a, b) = batch.split_at(batch.len() / 2);
         for half in [a, b] {
-            match fetch(source, half, hours, cfg, &mut first, shutdown).await? {
+            match fetch(source, half, hours, cfg, &mut first, shutdown)? {
                 Ok(body) => {
                     if line_count(&body) >= AWC_CAP {
                         state.report(Event::ObsResponseAtCap { batch_len: half.len() });
@@ -262,26 +243,25 @@ async fn poll<S: MetarSource>(
 }
 
 /// One request, after the inter-request gap (not before a poll's first).
-/// `None` on shutdown.
-async fn fetch<S: MetarSource>(
+/// `None` on shutdown, including a request that failed because shutdown
+/// aborted it: that is not a fetch failure (DEC-13).
+fn fetch<S: MetarSource>(
     source: &mut S,
     ids: &[String],
     hours: u8,
     cfg: &TaskConfig,
     first: &mut bool,
-    shutdown: &mut watch::Receiver<bool>,
+    shutdown: &Shutdown,
 ) -> Option<Result<Bytes, http_ingest::Error>> {
     if !std::mem::take(first) {
-        tokio::select! {
-            _ = tokio::time::sleep(cfg.request_gap) => {}
-            _ = shutdown.wait_for(|s| *s) => return None,
-        }
+        shutdown.sleep(cfg.request_gap)?;
     }
     let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-    tokio::select! {
-        result = source.metar(&ids, hours) => Some(result),
-        _ = shutdown.wait_for(|s| *s) => None,
+    let outcome = source.metar(&ids, hours);
+    if outcome.is_err() && shutdown.is_set() {
+        return None;
     }
+    Some(outcome)
 }
 
 #[derive(Debug, Default)]
@@ -318,9 +298,13 @@ pub fn decode_all(bodies: &[Bytes], now_unix: i64) -> Decoded {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
+    use std::thread::JoinHandle;
+
+    use http_ingest::AbortHandle;
 
     use super::*;
+    use crate::test_support::join_within;
 
     const NOW: i64 = 1_795_829_400; // 2026-11-28 01:30Z
 
@@ -336,22 +320,27 @@ mod tests {
     }
 
     /// A scripted METAR source: one reply per request, in order; records
-    /// every request's id count and hours. Past the script it never answers.
+    /// every request's id count and hours. Past the script it never answers:
+    /// it blocks until `abort` is aborted, as a real client's request would.
     struct Scripted {
         replies: Arc<Mutex<VecDeque<Reply>>>,
         requests: Arc<Mutex<Vec<(usize, u8)>>>,
+        abort: AbortHandle,
     }
 
     impl MetarSource for Scripted {
-        fn metar(&mut self, ids: &[&str], hours: u8) -> impl Future<Output = Result<Bytes, http_ingest::Error>> + Send {
+        fn metar(&mut self, ids: &[&str], hours: u8) -> Result<Bytes, http_ingest::Error> {
             self.requests.lock().unwrap().push((ids.len(), hours));
             let reply = self.replies.lock().unwrap().pop_front();
-            async move {
-                match reply {
-                    Some(Reply::Body(b)) => Ok(Bytes::from_static(b.as_bytes())),
-                    Some(Reply::Owned(b)) => Ok(Bytes::from(b)),
-                    Some(Reply::Fail(status)) => Err(http_ingest::Error::Http { status }),
-                    None => std::future::pending().await,
+            match reply {
+                Some(Reply::Body(b)) => Ok(Bytes::from_static(b.as_bytes())),
+                Some(Reply::Owned(b)) => Ok(Bytes::from(b)),
+                Some(Reply::Fail(status)) => Err(http_ingest::Error::Http { status }),
+                None => {
+                    while !self.abort.is_aborted() {
+                        std::thread::sleep(Duration::from_millis(2));
+                    }
+                    Err(http_ingest::Error::Aborted)
                 }
             }
         }
@@ -376,42 +365,50 @@ mod tests {
         }
     }
 
-    fn app_state() -> Arc<AppState> {
-        let (_tx, rx) = watch::channel(crate::ingest::s3_poll::IngestStatus::default());
-        Arc::new(AppState::new(crate::sites::by_id("KDOX").unwrap(), rx, crate::state::RetentionPolicy::default()))
-    }
-
+    /// `run` on its own thread, as `Pipeline::spawn_obs` runs it.
     struct Harness {
         state: Arc<AppState>,
         requests: Arc<Mutex<Vec<(usize, u8)>>>,
-        shutdown: watch::Sender<bool>,
-        task: tokio::task::JoinHandle<()>,
+        shutdown: crate::rt::ShutdownTrigger,
+        abort: AbortHandle,
+        task: JoinHandle<()>,
+    }
+
+    impl Harness {
+        /// Stops the task the way `Pipeline::shutdown` does — trigger, then
+        /// abort — and joins it within `within`.
+        fn stop(self, within: Duration) {
+            self.shutdown.trigger();
+            self.abort.abort();
+            join_within(self.task, within, "the obs task to stop");
+        }
     }
 
     fn start(cfg: TaskConfig, replies: Vec<Reply>) -> Harness {
-        let state = app_state();
+        let state = crate::test_support::app_state();
         let requests = Arc::new(Mutex::new(Vec::new()));
-        let source = Scripted { replies: Arc::new(Mutex::new(replies.into())), requests: Arc::clone(&requests) };
-        let (shutdown, rx) = watch::channel(false);
-        let task = tokio::spawn(run(source, cfg, Arc::clone(&state), rx));
-        Harness { state, requests, shutdown, task }
+        let abort = AbortHandle::new();
+        let source = Scripted {
+            replies: Arc::new(Mutex::new(replies.into())),
+            requests: Arc::clone(&requests),
+            abort: abort.clone(),
+        };
+        let (shutdown, observer) = crate::rt::shutdown();
+        let task_state = Arc::clone(&state);
+        let task = crate::rt::spawn("rw-test-obs", move || run(source, cfg, &task_state, &observer)).expect("obs thread");
+        Harness { state, requests, shutdown, abort, task }
     }
 
-    async fn wait_until(state: &AppState, what: &str, f: impl Fn(&crate::obs::ObsState) -> bool) {
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while !f(&state.snapshot().obs) {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap_or_else(|_| panic!("timed out waiting for: {what}"));
+    /// Waits (up to 5 s) until `f` holds for the obs state.
+    fn wait_until(state: &AppState, what: &str, f: impl Fn(&crate::obs::ObsState) -> bool) {
+        crate::test_support::wait_until(Duration::from_secs(5), what, || f(&state.snapshot().obs));
     }
 
     /// Only the two Dover-area stations: one batch per poll.
     const TWO: &str = "replace-builtin\nKDOV 39.13 -75.465 1 DOVER\nKILG 39.68 -75.607 1 WILMINGTON\n";
 
-    #[tokio::test]
-    async fn new_data_then_a_503_then_garbage_then_a_prompt_shutdown() {
+    #[test]
+    fn new_data_then_a_503_then_garbage_then_a_prompt_shutdown() {
         let h = start(
             cfg("sequence.txt", TWO),
             vec![
@@ -420,12 +417,12 @@ mod tests {
                 Reply::Body("\u{0}\u{1}garbage\nMETAR\n\u{ff}\u{fe}\nMETAR KDOV 280125Z AUTO 23011KT\n"),
             ],
         );
-        wait_until(&h.state, "two stations reporting", |o| o.reporting() == 2).await;
-        wait_until(&h.state, "the 503", |o| o.last_error.is_some()).await;
+        wait_until(&h.state, "two stations reporting", |o| o.reporting() == 2);
+        wait_until(&h.state, "the 503", |o| o.last_error.is_some());
         let obs = h.state.snapshot().obs;
         assert_eq!(obs.reporting(), 2, "the last good reports are kept");
         assert_eq!(obs.consecutive_failures, 1);
-        wait_until(&h.state, "the garbage poll", |o| o.info.undecodable == 3).await;
+        wait_until(&h.state, "the garbage poll", |o| o.info.undecodable == 3);
         let obs = h.state.snapshot().obs;
         assert!(obs.last_error.is_none(), "a success clears the error");
         assert_eq!(obs.reports.values().map(Vec::len).sum::<usize>(), 3, "the one good line of the garbage poll landed");
@@ -435,37 +432,35 @@ mod tests {
 
         // The script is exhausted: the next request never answers. Shutdown
         // during it (or the sleep) must still be prompt.
-        h.shutdown.send(true).unwrap();
-        tokio::time::timeout(Duration::from_secs(2), h.task).await.expect("prompt shutdown").unwrap();
+        h.stop(Duration::from_secs(2));
     }
 
-    #[tokio::test]
-    async fn an_identical_poll_moves_only_last_success() {
+    #[test]
+    fn an_identical_poll_moves_only_last_success() {
         const BODY: &str = "METAR KDOV 280055Z AUTO 23011KT\n";
         let h = start(cfg("unchanged.txt", TWO), vec![Reply::Body(BODY), Reply::Body(BODY), Reply::Body(BODY)]);
-        wait_until(&h.state, "first poll", |o| o.reporting() == 1).await;
+        wait_until(&h.state, "first poll", |o| o.reporting() == 1);
         let revision = h.state.snapshot().obs.revision;
         let first = h.state.snapshot().obs.last_success;
-        wait_until(&h.state, "a later poll", |o| o.last_success != first).await;
-        wait_until(&h.state, "the third poll", |_| h.requests.lock().unwrap().len() >= 3).await;
+        wait_until(&h.state, "a later poll", |o| o.last_success != first);
+        wait_until(&h.state, "the third poll", |_| h.requests.lock().unwrap().len() >= 3);
         assert_eq!(h.state.snapshot().obs.revision, revision, "an unchanged poll does not bump revision");
-        h.shutdown.send(true).unwrap();
-        h.task.await.unwrap();
+        h.stop(Duration::from_secs(5));
     }
 
-    #[tokio::test]
-    async fn an_empty_table_never_fetches() {
+    #[test]
+    fn an_empty_table_never_fetches() {
         let far = "replace-builtin\nEGLL 51.47 -0.45 0 HEATHROW\n";
         let h = start(cfg("empty.txt", far), vec![Reply::Body("METAR EGLL 280050Z 24010KT\n")]);
-        tokio::time::timeout(Duration::from_secs(2), h.task).await.expect("returns at once").unwrap();
+        join_within(h.task, Duration::from_secs(2), "the task to return at once");
         assert!(h.requests.lock().unwrap().is_empty(), "no station in range: no request");
         let obs = h.state.snapshot().obs;
         assert!(obs.enabled && obs.stations.is_empty());
         assert!(h.state.recent_events(4).iter().any(|(_, e)| e.contains("no station")));
     }
 
-    #[tokio::test]
-    async fn a_response_at_the_cap_is_halved_and_fetched_again_once() {
+    #[test]
+    fn a_response_at_the_cap_is_halved_and_fetched_again_once() {
         let at_cap: String = (0..AWC_CAP).map(|i| format!("SPECI KDOV 2800{:02}Z 23011KT\n", i % 60)).collect();
         let h = start(
             cfg("cap.txt", TWO),
@@ -475,13 +470,12 @@ mod tests {
                 Reply::Owned(at_cap),
             ],
         );
-        wait_until(&h.state, "the halved poll", |_| h.requests.lock().unwrap().len() >= 3).await;
-        wait_until(&h.state, "reports", |o| o.reporting() >= 1).await;
+        wait_until(&h.state, "the halved poll", |_| h.requests.lock().unwrap().len() >= 3);
+        wait_until(&h.state, "reports", |o| o.reporting() >= 1);
         let requests = h.requests.lock().unwrap().clone();
         assert_eq!(&requests[..3], &[(2, LAUNCH_HOURS), (1, LAUNCH_HOURS), (1, LAUNCH_HOURS)]);
-        wait_until(&h.state, "the at-cap event", |_| h.state.recent_events(8).iter().any(|(_, e)| e.contains("400-report cap"))).await;
-        h.shutdown.send(true).unwrap();
-        h.task.await.unwrap();
+        wait_until(&h.state, "the at-cap event", |_| h.state.recent_events(8).iter().any(|(_, e)| e.contains("400-report cap")));
+        h.stop(Duration::from_secs(5));
     }
 
     #[test]

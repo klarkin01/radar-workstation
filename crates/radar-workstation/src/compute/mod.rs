@@ -23,7 +23,6 @@ mod test_support;
 use std::sync::Arc;
 
 use nexrad_decoder::{ProductKind, VolumeStatus};
-use tokio::sync::{mpsc, watch};
 
 use crate::assembly::{AssemblyEvent, VolumeId};
 use crate::event::Event;
@@ -148,12 +147,12 @@ const RETAINED_ELEVATION_CAP: usize = 40;
 /// volume close (§7.2) and free to hold because `AppState` already owns the
 /// same allocations (`Arc` clones only). Bounded per §5.4: a volume that
 /// never closes must not turn this into a slow leak.
-struct RetainedTilts {
+pub(crate) struct RetainedTilts {
     tilts: Vec<Arc<SweepGrid>>,
 }
 
 impl RetainedTilts {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         Self { tilts: Vec::new() }
     }
 
@@ -180,65 +179,26 @@ impl RetainedTilts {
     }
 }
 
-/// Drives the compute stage from a channel of assembly events, gridding
-/// each closed sweep and deriving Echo Tops/VIL when a volume completes.
-/// Returns when `rx` closes, `tx`'s receiver is dropped, or `shutdown`
-/// publishes `true` — same shape as `assembly::run`/`pipeline::apply_loop`.
+/// The compute stage for one assembly event: grids a closed sweep, and
+/// derives Echo Tops/VIL when a volume completes. Returns the updates for
+/// the applier in the order they must be applied (`DerivedComputed` before
+/// `VolumeClosed`). `retained` is the accumulating volume's reflectivity,
+/// owned by the caller's chain (`pipeline::chain`).
 ///
-/// Gridding runs on `spawn_blocking`, awaited inline: the runtime has two
-/// workers (S2-c), and a multi-millisecond synchronous burst on one of them
-/// would delay the poller's next fetch if it ran inline on this task's
-/// executor thread instead. Awaiting inline (rather than spawning and
-/// moving on) means at most one grid job runs at a time — bounded, and it
-/// is what keeps the "no rayon yet" decision (§3.6) honest. A panic inside
-/// the blocking closure propagates out of this function: the
-/// poller/assembly/compute/applier quartet is supervised as one unit
-/// (`pipeline.rs`), so that is the same recovery path a panic anywhere else
-/// in the quartet already takes, not a new failure mode.
-pub async fn compute_loop(
-    mut rx: mpsc::Receiver<AssemblyEvent>,
-    tx: mpsc::Sender<StateUpdate>,
-    state: Arc<AppState>,
-    mut shutdown: watch::Receiver<bool>,
-) {
-    let mut retained = RetainedTilts::new();
-
-    loop {
-        // The received event is extracted inside `select!` but handled
-        // outside it: a branch body that itself `.await`s (as handling a
-        // sweep does, via `spawn_blocking` and the channel send) makes
-        // `select!`'s generated future require every branch's output to be
-        // `Send`, including `shutdown.wait_for`'s `watch::Ref` — which
-        // isn't. `assembly::run` and `pipeline::apply_loop` avoid this the
-        // same way: `select!` only ever extracts a value; every `.await`
-        // happens after it.
-        let event = tokio::select! {
-            event = rx.recv() => event,
-            _ = shutdown.wait_for(|s| *s) => return,
-        };
-        let Some(event) = event else { return };
-        if !handle_event(event, &tx, &state, &mut retained).await {
-            return;
-        }
-    }
-}
-
-/// Returns `false` when the applier's receiver has gone away and the loop
-/// should stop.
-async fn handle_event(
-    event: AssemblyEvent,
-    tx: &mpsc::Sender<StateUpdate>,
-    state: &Arc<AppState>,
-    retained: &mut RetainedTilts,
-) -> bool {
+/// Gridding runs inline on the caller's thread, one sweep at a time — the
+/// unit's own thread, so it delays nothing but that unit's next chunk, and
+/// at most one grid job per unit runs at once. That bound is what keeps the
+/// "no rayon yet" decision (§3.6) honest. A panic here unwinds the whole
+/// unit, which `pipeline::supervise` restarts: the same recovery path as a
+/// panic anywhere else in the chain, not a new failure mode.
+pub(crate) fn handle_event(event: AssemblyEvent, state: &AppState, retained: &mut RetainedTilts) -> Vec<StateUpdate> {
     match event {
         AssemblyEvent::SweepClosed { sweep, volume, vcp_number, cut_deg } => {
             let elevation_number = sweep.elevation_number;
             let elevation_deg = sweep.elevation_deg;
-            let (grids, events) =
-                tokio::task::spawn_blocking(move || grid::grid_all_base_products(&sweep, cut_deg))
-                .await
-                .expect("grid_all_base_products panicked");
+            let (grids, events) = grid::grid_all_base_products(&sweep, cut_deg);
+            // The radials are not needed once gridded (`state` module doc).
+            drop(sweep);
             for event in events {
                 state.report(event);
             }
@@ -247,35 +207,29 @@ async fn handle_event(
                     state.report(event);
                 }
             }
-            tx.send(StateUpdate::SweepGridded { elevation_number, elevation_deg, cut_deg, volume, vcp_number, grids })
-                .await
-                .is_ok()
+            vec![StateUpdate::SweepGridded { elevation_number, elevation_deg, cut_deg, volume, vcp_number, grids }]
         }
         AssemblyEvent::VolumeClosed { volume } => {
             let summary = VolumeSummary::from_scan(&volume);
+            let mut updates = Vec::with_capacity(2);
             if volume.status == VolumeStatus::Complete {
-                let tilts = retained.take();
-                let vol_id = summary.volume;
-                let vcp_number = summary.vcp_number;
-                let (derived_grids, events) = tokio::task::spawn_blocking(move || derived::compute_derived(&tilts))
-                    .await
-                    .expect("compute_derived panicked");
+                let (derived_grids, events) = derived::compute_derived(&retained.take());
                 for event in events {
                     state.report(event);
                 }
-                if !derived_grids.is_empty()
-                    && tx
-                        .send(StateUpdate::DerivedComputed { volume: vol_id, vcp_number, grids: derived_grids })
-                        .await
-                        .is_err()
-                {
-                    return false;
+                if !derived_grids.is_empty() {
+                    updates.push(StateUpdate::DerivedComputed {
+                        volume: summary.volume,
+                        vcp_number: summary.vcp_number,
+                        grids: derived_grids,
+                    });
                 }
             }
             retained.clear();
-            tx.send(StateUpdate::VolumeClosed { summary }).await.is_ok()
+            updates.push(StateUpdate::VolumeClosed { summary });
+            updates
         }
-        other => tx.send(StateUpdate::Info(other)).await.is_ok(),
+        other => vec![StateUpdate::Info(other)],
     }
 }
 
