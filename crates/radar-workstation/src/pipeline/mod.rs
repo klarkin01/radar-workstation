@@ -1,7 +1,8 @@
-//! The data pipeline's threads (S2-W2, R-7 of `design/tokio-removal-plan.md`):
+//! The data pipeline's threads (stage-2-make-the-application-exist.md S2-W2; ADR-0036 §3,
+//! §4):
 //! spawns, supervises, and cleanly shuts down every unit that fetches data.
 //! [`Pipeline::spawn`] is the production entry point; `spawn_from_chunks` is
-//! the test seam (§4.5) that skips the real `S3Poller` so the chain and
+//! the test seam (stage-2-make-the-application-exist.md §4.5) that skips the real `S3Poller` so the chain and
 //! shutdown are exercised offline.
 //!
 //! **Units are threads.** Each unit runs on one named thread, supervised in
@@ -48,7 +49,7 @@
 //! **Shutdown** is "set the flag, abort the handles, join", written once in
 //! [`Pipeline::shutdown`]. Each network unit has one `AbortHandle` for its
 //! whole life, given to every client a restart builds; aborting it ends a
-//! request in flight at once (DEC-2, DEC-11).
+//! request in flight at once (ADR-0036 §5).
 
 mod chain;
 
@@ -85,7 +86,7 @@ const BACKOFF_CAP: Duration = Duration::from_secs(30);
 /// treated as a fresh failure rather than a continuation of a crash loop.
 const BACKOFF_RESET_AFTER_CLEAN: Duration = Duration::from_secs(5 * 60);
 
-/// Capped exponential backoff for supervised task restarts (S2-d): 1s
+/// Capped exponential backoff for supervised task restarts (stage-2-make-the-application-exist.md S2-d): 1s
 /// doubling to a 30s cap. `consecutive_restarts` is clamped before
 /// shifting, so this never risks overflow no matter how long a process has
 /// been crash-looping.
@@ -263,7 +264,7 @@ fn run_backfill_attempt(
 pub struct Pipeline {
     threads: Vec<JoinHandle<()>>,
     trigger: ShutdownTrigger,
-    /// One per network unit, aborted at shutdown (DEC-2).
+    /// One per network unit, aborted at shutdown (ADR-0036 §5).
     aborts: Vec<AbortHandle>,
 }
 
@@ -287,7 +288,7 @@ impl Pipeline {
     /// `status` publishes into the watch whose reader the caller already
     /// gave to `state`'s `AppState::new` (FR-DA-5) — passed in rather than
     /// created here so that watch outlives every individual `S3Poller` a
-    /// restart creates. `poll_interval` is `Config::poll_interval` (S2-W4,
+    /// restart creates. `poll_interval` is `Config::poll_interval` (stage-2-make-the-application-exist.md S2-W4,
     /// FR-DA-2) — already clamped to `[config::POLL_INTERVAL_MIN,
     /// config::POLL_INTERVAL_MAX]` by the caller; this function does not
     /// re-validate it.
@@ -332,7 +333,7 @@ impl Pipeline {
     /// Adds the surface-observation unit (ADR-0035, `rw-obs`), supervised on
     /// its own (`TaskKind::Obs`) and stopped by the same shutdown signal as
     /// everything else. `main` calls this only on the windowed path and only
-    /// when `obs.enabled` is set (design/surface-obs.md D-3, D-13):
+    /// when `obs.enabled` is set (ADR-0035 §2):
     /// otherwise no `AwcClient` is ever built and no connection to
     /// `aviationweather.gov` is ever opened. Each attempt gets a fresh
     /// client and reloads the station table.
@@ -348,7 +349,7 @@ impl Pipeline {
         Ok(())
     }
 
-    /// Test seam (§4.5): skips `S3Poller` entirely, feeding chunks from
+    /// Test seam (stage-2-make-the-application-exist.md §4.5): skips `S3Poller` entirely, feeding chunks from
     /// `rx` (which the caller retains the paired sender for) directly into a
     /// live chain, and — when `backfill_rx` is `Some` — chunks from it into
     /// a second, backfill-origin chain (ADR-0033), skipping the backfill
@@ -438,7 +439,7 @@ mod tests {
         assert_eq!(policy.on_panic(long_after), Duration::from_secs(1), "streak must reset after a clean period");
     }
 
-    /// S2-d: an injected panic is caught, surfaced as typed
+    /// stage-2-make-the-application-exist.md S2-d: an injected panic is caught, surfaced as typed
     /// `TaskPanicked`/`TaskRestarted` events, and the supervised unit
     /// restarts with backoff rather than taking the process down. Exercises
     /// `supervise` directly with a synthetic repeatable attempt —
@@ -484,7 +485,7 @@ mod tests {
         join_within(thread::spawn(move || pipeline.shutdown()), within, what);
     }
 
-    /// §4.2: spawn with an injected chunk source, assert the handle joins
+    /// stage-2-make-the-application-exist.md §4.2: spawn with an injected chunk source, assert the handle joins
     /// within a short timeout, assert shutdown is safe even after the
     /// pipeline already exited on its own.
     #[test]

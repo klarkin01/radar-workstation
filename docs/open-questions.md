@@ -389,12 +389,12 @@ most widely used placefiles (warnings, storm reports, METARs, lightning) and def
 common features." On 2026-09-03 it gained a fixed resolution method: freeze the subset
 from a measured directive-frequency histogram over a committed corpus of circulating
 placefiles. That corpus was never taken. Placefiles are deferred to post-v1.0; the parked
-design, with that method, is [`design/placefiles.md`](../design/placefiles.md). Its most-used
+design, with that method, is summarised in
+[ADR-0034's appendix](adr/0034-placefiles-deferred.md#appendix-the-parked-design-in-brief). Its most-used
 content, surface observations, comes from Q26 instead.
 
-The four questions below were split out of Q6 on 2026-09-03. Until now they were recorded
-only in `CLAUDE.md` (design/surface-obs.md SO-08); they are written down here so that they
-are not lost, and closed with Q6.
+The four questions below were split out of Q6 on 2026-09-03. They were recorded here when
+placefiles were deferred (2026-11-27), so that they are not lost, and closed with Q6.
 
 **Q21: What HTTP client fetches from arbitrary user-configured hosts?** — Closed
 2026-11-27 by deferral (ADR-0034). FR-DA-7/FR-PF-2 fetch from user-configured hosts, and
@@ -424,8 +424,7 @@ name. It returns with placefiles. Surface observations need three ordinary scala
 (`obs.enabled`, `obs.temperature_unit`, `view.obs`) and no new syntax.
 
 **Q26: What is the surface observation source and station table?** — Raised and resolved
-2026-11-27 by [ADR-0035](adr/0035-surface-observations.md)
-([`design/surface-obs.md`](../design/surface-obs.md)). One fixed HTTPS source, AWC's
+2026-11-27 by [ADR-0035](adr/0035-surface-observations.md). One fixed HTTPS source, AWC's
 `/api/data/metar` in raw format, opt-in behind `obs.enabled` (default `false`) and decoded
 by owned code. Positions come from a station table that ships compiled in (7,738 METAR
 stations generated from AWC's own station cache, public domain) and merges with an

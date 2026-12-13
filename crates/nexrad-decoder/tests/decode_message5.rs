@@ -3,7 +3,7 @@ use nexrad_decoder::parse_metadata_stream;
 // Fixture extracted from a real KDOX -S chunk's decompressed message
 // stream (downloads/KDOX_20260629_1801/20260629-180100-001-S, message 5 at
 // stream offset 321048). See docs/architecture/nexrad-binary-format.md §15
-// and S1-W2 in docs/plans/stage-0-1-close-the-acquisition-path.md.
+// and S1-W2 in docs/archive/plans/stage-0-1-close-the-acquisition-path.md.
 
 #[test]
 fn parses_vcp_35_from_a_real_message5_record() {

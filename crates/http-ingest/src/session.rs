@@ -1,5 +1,5 @@
 //! One keep-alive connection to one fixed host, plus the connect / retry
-//! rule every client in this crate follows (design/surface-obs.md SO-01).
+//! rule every client in this crate follows (ADR-0014, erratum item 16).
 //! Moved out of `S3Client` unchanged so `AwcClient` can wrap the same logic
 //! instead of a second copy of it (DRY).
 //!
@@ -107,7 +107,7 @@ impl<D: Dial> Session<D> {
             Attempt::Failed(e) => Err(e),
             // Retry exactly once, on a fresh connection, and only when the
             // connection that failed was reused rather than freshly opened
-            // (see docs/plans/0014-http-ingest-implementation.md §1.1). A
+            // (see docs/archive/plans/0014-http-ingest-implementation.md §1.1). A
             // reused connection closing before any response byte means the
             // server never processed the request, so this cannot double-deliver.
             Attempt::ClosedEmpty if reused => {

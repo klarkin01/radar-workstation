@@ -31,7 +31,7 @@ use context::VolumeContext;
 const WATCHDOG_TIMEOUT_DEFAULT: Duration = Duration::from_secs(12 * 60);
 
 /// How far a Message 5 commanded angle may sit from the sweep's measured
-/// (median) angle before [`cut_angle`] refuses it (ADR-0031 D-2). Measured
+/// (median) angle before [`cut_angle`] refuses it (ADR-0031 §2). Measured
 /// angles drift up to ~0.08° from commanded (`nexrad_decoder::VcpElevationCut`);
 /// adjacent cuts in any WSR-88D VCP are ≥ 0.4° apart, so 0.25° accepts drift
 /// and rejects a Message 5 that indexes a different cut.
@@ -54,7 +54,7 @@ fn median_elevation_deg(radials: &[Radial], fallback: f32) -> f32 {
     *median
 }
 
-/// A sweep's tilt identity (ADR-0031 D-2): the Message 5 commanded angle for
+/// A sweep's tilt identity (ADR-0031 §2): the Message 5 commanded angle for
 /// `elevation_number` (1-based into `vcp.elevations`) when one exists and lies
 /// within [`CUT_ANGLE_TOLERANCE_DEG`] of `measured_deg`, else `measured_deg`
 /// itself. The fallback almost never matches a commanded angle across
@@ -79,7 +79,7 @@ pub struct AssemblyConfig {
 /// midnight UTC and wraps daily, so it is never compared on its own. Lives
 /// here (not `state`) because its fields are exactly the identifying subset
 /// of `VolumeContext`/`VolumeScan`, computed at sweep-closure time from data
-/// `VolumeAssembler` already holds — `state::apply` (S2-W1) consumes it but
+/// `VolumeAssembler` already holds — `state::apply` (stage-2-make-the-application-exist.md S2-W1) consumes it but
 /// does not derive it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct VolumeId {
@@ -112,7 +112,7 @@ pub enum AssemblyEvent {
     /// possible).
     ///
     /// `cut_deg` is the sweep's commanded cut angle ([`cut_angle`], ADR-0031
-    /// D-2): the tilt identity the timeline matches across volumes. The
+    /// ADR-0031 §2): the tilt identity the timeline matches across volumes. The
     /// sweep's own measured `elevation_deg` stays the input to beam geometry.
     SweepClosed { sweep: Arc<Sweep>, volume: VolumeId, vcp_number: u16, cut_deg: f32 },
     VolumeClosed { volume: VolumeScan },
@@ -200,7 +200,7 @@ impl VolumeAssembler {
 
     /// Feed one decoded `-S` chunk. `vcp` is the decoded VCP definition
     /// from Message 5, if the `-S` chunk's metadata stream contained one
-    /// (S1-W2) — `None` falls back to ADR-0012's missing-`-S` handling,
+    /// (stage-0-1-close-the-acquisition-path.md S1-W2) — `None` falls back to ADR-0012's missing-`-S` handling,
     /// which is exactly what happens if this is never called for a volume
     /// at all (see `on_chunk`'s own defensive `ChunkKind::Start` handling
     /// for that case).
@@ -384,7 +384,7 @@ pub(crate) const TICK_INTERVAL: Duration = Duration::from_secs(30);
 /// requires that a decode failure not crash or freeze the application, and
 /// dropping one chunk (a bounded gap, exactly like a chunk that never
 /// arrived at all) satisfies that. Making the failure *observable* is
-/// S1-W3c's typed event/logging work, not duplicated here ahead of it.
+/// stage-0-1-close-the-acquisition-path.md S1-W3c's typed event/logging work, not duplicated here ahead of it.
 pub fn decode_and_ingest(
     assembler: &mut VolumeAssembler,
     envelope: crate::ingest::ChunkEnvelope,

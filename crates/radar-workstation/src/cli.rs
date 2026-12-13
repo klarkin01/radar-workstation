@@ -1,4 +1,4 @@
-//! Command-line argument parsing and site resolution (S2-W4 §6.4).
+//! Command-line argument parsing and site resolution (stage-2-make-the-application-exist.md S2-W4 §6.4).
 //! Hand-rolled over `std::env::args_os` — one positional argument and a
 //! couple of flags do not justify `clap`. Binary-only: this is about
 //! `main`'s own argument handling, not reusable library API.
@@ -11,7 +11,7 @@ use radar_workstation::sites::{self, Site};
 pub struct Args {
     pub site: Option<String>,
     pub config_path: Option<PathBuf>,
-    /// Run the Stage 2 headless loop instead of the render loop (S4-e).
+    /// Run the Stage 2 headless loop instead of the render loop (stage-4-first-pixels.md S4-e).
     /// The only way to run the pipeline where there is no display or GPU —
     /// a server, a container, CI. `tests/pipeline_live.rs` depends on it.
     pub headless: bool,
@@ -68,7 +68,7 @@ pub enum SiteResolutionError {
     UnknownCliSite(String),
 }
 
-/// CLI argument -> config `site` -> error (§6.4). Defaulting to some
+/// CLI argument -> config `site` -> error (stage-2-make-the-application-exist.md §6.4). Defaulting to some
 /// arbitrary site instead of erroring would start a network connection to
 /// a site the user never asked for, which sits badly against BC-1. An
 /// unknown *CLI* site is always an error, even if the config has a valid

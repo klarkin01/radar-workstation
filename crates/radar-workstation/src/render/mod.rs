@@ -1,24 +1,24 @@
 //! The render loop (S4). Owns the winit event loop, the wgpu surface, and
 //! the two-pass frame; reads `AppState` once per frame through
 //! `snapshot()` and holds no lock. This is the module `headless::run` was a
-//! placeholder for (§3.5 keeps `headless` reachable behind `--headless`).
+//! placeholder for (stage-4-first-pixels.md §3.5 keeps `headless` reachable behind `--headless`).
 //!
-//! **Spatial stability (FR-NI-4, S4-g; ADR-0031 D-12).** `ViewState` lives
+//! **Spatial stability (FR-NI-4, stage-4-first-pixels.md S4-g; stage-6a-part-c-timeline.md D-12).** `ViewState` lives
 //! in [`view`] and changes on operator input — and, while playing, on the
 //! playback clock ([`timeline::tick`]) — never on a state update. No
 //! function that takes a `StateSnapshot` takes `&mut ViewState`;
 //! `tests::view_state_is_unchanged_by_any_sequence_of_state_updates` guards
 //! that boundary in every timeline mode.
 //!
-//! **One resolution per frame (ADR-0031 D-4).** `redraw` calls
+//! **One resolution per frame (ADR-0031 §4).** `redraw` calls
 //! [`timeline::resolve`] once; the radar draw, residency, the status bar,
 //! the scrubber, the cursor readout and the next frame's keyboard actions
 //! all read that one [`timeline::Resolved`].
 //!
-//! **Frame pacing (§3.3).** Redraw on input, resize, egui's own repaint
+//! **Frame pacing (stage-4-first-pixels.md §3.3).** Redraw on input, resize, egui's own repaint
 //! request, or an idle tick (2 Hz) when `revision` or the time-derived
 //! chrome text changed. While playing, one redraw per frame step
-//! (`WaitUntil(next_step)`, D-11) — never continuous redraw — and a stopped
+//! (`WaitUntil(next_step)`, stage-6a-part-c-timeline.md D-11) — never continuous redraw — and a stopped
 //! timeline paces exactly as before. `PresentMode::Fifo` so an interaction
 //! burst cannot spin the GPU past the display rate.
 
@@ -105,14 +105,14 @@ impl Scene<'_> {
         if let Some(reference) = self.reference {
             reference.draw(queue, pass, camera);
         }
-        // Layer 8: every other bundled site (S5-W5 §8).
+        // Layer 8: every other bundled site (stage-5-map-underlays.md S5-W5 §8).
         if let Some(overlay) = self.overlay {
             overlay.draw_site_markers(queue, pass, camera);
         }
     }
 }
 
-/// View-derived values worth persisting on a clean shutdown (§10). The
+/// View-derived values worth persisting on a clean shutdown (stage-4-first-pixels.md §10). The
 /// render loop owns these; `main` compares against the loaded config and
 /// saves only what changed.
 pub struct PersistedView {
@@ -121,9 +121,9 @@ pub struct PersistedView {
     pub product: DisplayProduct,
     pub show_highways: bool,
     pub show_reference: bool,
-    /// `view.obs`, changed by `O` (design/surface-obs.md D-3).
+    /// `view.obs`, changed by `O` (ADR-0035 §2).
     pub show_obs: bool,
-    /// `timeline.loop_frames`, changed by `,` / `.` (D-13).
+    /// `timeline.loop_frames`, changed by `,` / `.` (stage-6a-part-c-timeline.md D-13).
     pub loop_frames: usize,
 }
 
@@ -134,11 +134,11 @@ pub struct InitialView {
     pub show_highways: bool,
     pub show_reference: bool,
     pub show_obs: bool,
-    /// `obs.enabled`: whether the obs task runs (D-3). `O` with this off
+    /// `obs.enabled`: whether the obs task runs (ADR-0035 §2). `O` with this off
     /// shows a hint instead of toggling.
     pub obs_enabled: bool,
     pub temperature_unit: TemperatureUnit,
-    /// Always `Live` (D-7); carries the loop length and pacing preferences.
+    /// Always `Live` (stage-6a-part-c-timeline.md D-7); carries the loop length and pacing preferences.
     pub timeline: Timeline,
 }
 
@@ -212,7 +212,7 @@ pub fn run(
     if let Err(e) = loop_result {
         // The event loop itself returned `Err`. If that happened within
         // seconds of a successful GPU init, it is the hybrid-GPU
-        // dmabuf-rejection signature (§1, §4.4): the compositor imports the
+        // dmabuf-rejection signature (render-adapter-selection.md §1, §4.4): the compositor imports the
         // first swapchain buffer, fails, and tears the Wayland connection
         // down — asynchronously, so neither bring-up nor the reconfigure
         // guard catches it first. Report it as what it is, naming the
@@ -247,7 +247,7 @@ pub fn run(
 }
 
 /// What residency was last synced for: the revision plus
-/// [`Selection::key`] (ADR-0030 §3.6, ADR-0031 D-5).
+/// [`Selection::key`] (ADR-0030 §3.6, ADR-0031 §5).
 type UploadKey = (u64, DisplayProduct, Option<CutKey>, Option<VolumeId>, Option<GridKey>);
 
 struct App {
@@ -263,7 +263,7 @@ struct App {
     reference: Option<ReferenceRenderer>,
     /// `None` when the compiled-in overlay bundle failed validation
     /// (reported once via `Event::OverlayBundleInvalid`) — the application
-    /// draws no map underlay and keeps running (§5.2).
+    /// draws no map underlay and keeps running (stage-5-map-underlays.md §5.2).
     overlay: Option<OverlayRenderer>,
     view: ViewState,
     initial_size: (u32, u32),
@@ -277,10 +277,10 @@ struct App {
     /// call next frame even though `last_uploaded_selection` hasn't
     /// changed, until the tail catches up.
     history_upload_pending: bool,
-    /// The last frame's timeline resolution (D-4) — what keyboard actions
+    /// The last frame's timeline resolution (ADR-0031 §4) — what keyboard actions
     /// between frames act on, since it is what the operator is looking at.
     resolved: Resolved,
-    /// The playback clock's next step while playing (D-11), else `None`.
+    /// The playback clock's next step while playing (stage-6a-part-c-timeline.md D-11), else `None`.
     play_deadline: Option<Instant>,
     last_drawn_revision: Option<u64>,
     last_chrome_text: String,
@@ -288,34 +288,34 @@ struct App {
     cursor_pos: Option<PhysicalPosition<f64>>,
     drag_anchor: Option<(f64, f64)>,
     next_deadline: Instant,
-    /// When the first frame was attempted — the late-failure guard (§4.4)
+    /// When the first frame was attempted — the late-failure guard (render-adapter-selection.md §4.4)
     /// only fires on a reconfigure burst within the first 2 s.
     first_frame_at: Option<Instant>,
     /// Reconfigures triggered by `SurfaceError::{Lost, Outdated}`. More than
     /// three inside the startup window is a presentation-lost failure.
     reconfigure_count: u32,
     /// A fatal error raised from inside the event loop — `run` returns it
-    /// after `run_app` unwinds (§S5, §4.4).
+    /// after `run_app` unwinds (render-adapter-selection.md §4.4).
     fatal_error: Option<RenderError>,
     /// The current frame's declutter-selected labels (site ICAO + city
-    /// names, §9). Recomputed only when `labels_cache_key` changes (§9.2).
+    /// names, stage-5-map-underlays.md §9). Recomputed only when `labels_cache_key` changes (stage-5-map-underlays.md §9.2).
     placed_labels: Vec<PlacedLabel>,
     labels_cache_key: Option<LabelsCacheKey>,
-    /// The reports current at the displayed time (design/surface-obs.md
-    /// D-8), recomputed with the label pass; `LabelKey::Station(i)` indexes it.
+    /// The reports current at the displayed time (ADR-0035 §6),
+    /// recomputed with the label pass; `LabelKey::Station(i)` indexes it.
     plots: Vec<CurrentPlot>,
     obs_enabled: bool,
     temperature_unit: TemperatureUnit,
-    /// D-3's hint is shown until this instant after `O` with obs disabled.
+    /// ADR-0035 §2's hint is shown until this instant after `O` with obs disabled.
     obs_hint_until: Option<Instant>,
 }
 
-/// How long D-3's "surface obs off" hint stays in the status bar.
+/// How long ADR-0035 §2's "surface obs off" hint stays in the status bar.
 const OBS_HINT_FOR: Duration = Duration::from_secs(6);
 
-/// Exact-bits memoisation key for the label declutter pass (§9.2):
+/// Exact-bits memoisation key for the label declutter pass (stage-5-map-underlays.md §9.2):
 /// `(center_m, m_per_px, viewport, avail)`, plus what changes the station
-/// plots (design/surface-obs.md D-10): the obs revision, the display
+/// plots (ADR-0035 §7): the obs revision, the display
 /// toggle and the time the plots are matched to. Compared by
 /// `f64`/`f32::to_bits` rather than a tolerance, so the cache can never be
 /// subtly stale. A frame without pan, zoom, new data or a new minute costs
@@ -333,7 +333,7 @@ struct LabelsCacheKey {
     obs_t: i64,
 }
 
-/// The time station plots are matched to (D-8, FR-SO-4), from the frame's
+/// The time station plots are matched to (ADR-0035 §6, FR-SO-4), from the frame's
 /// one timeline resolution — `timeline::time_context`'s first caller.
 /// Live is the wall clock, truncated to the minute.
 fn obs_time(resolved: &Resolved, now_unix: i64) -> i64 {
@@ -343,7 +343,7 @@ fn obs_time(resolved: &Resolved, now_unix: i64) -> i64 {
     }
 }
 
-/// The one declutter candidate list, in D-10's priority order: site labels,
+/// The one declutter candidate list, in ADR-0035 §7's priority order: site labels,
 /// then station plots (already in table rank and distance order), then
 /// cities. With the obs layer hidden (or no plots) this is exactly the
 /// Stage 5 list.
@@ -361,7 +361,7 @@ fn label_candidates(
     sites.iter().copied().chain(plot_candidates).chain(cities.iter().copied()).collect()
 }
 
-/// The late-failure guard's thresholds (§4.4).
+/// The late-failure guard's thresholds (render-adapter-selection.md §4.4).
 const STARTUP_WINDOW: Duration = Duration::from_secs(2);
 const MAX_STARTUP_RECONFIGURES: u32 = 3;
 /// If the event loop returns `Err` within this long of the first frame, treat
@@ -395,7 +395,7 @@ impl App {
                 if self.obs_enabled {
                     self.view.show_obs = !self.view.show_obs;
                 } else {
-                    // D-3: a hint, never a fetch — the connection is the
+                    // ADR-0035 §2: a hint, never a fetch — the connection is the
                     // config file's decision alone.
                     self.obs_hint_until = Some(Instant::now() + OBS_HINT_FOR);
                 }
@@ -412,10 +412,10 @@ impl App {
     }
 
     /// Move the tilt by one distinct commanded angle among those the
-    /// current resolution's source carries (ADR-0031 D-2): a split cut's two
+    /// current resolution's source carries (ADR-0031 §2): a split cut's two
     /// halves are one angle, so PageUp never visits the second half. Never
     /// changes the selection to something absent silently — if there is
-    /// nothing to step to, the selection stays put (§3.8).
+    /// nothing to step to, the selection stays put (stage-4-first-pixels.md §3.8).
     fn step_elevation(&mut self, dir: i32) {
         if let Some(next) = timeline::step_cut(&self.resolved.cuts, self.resolved.cut, dir) {
             self.view.cut = Some(next);
@@ -431,7 +431,7 @@ impl App {
         let state = Arc::clone(&self.state);
         let snapshot = state.snapshot();
         // The playback clock first (it acts on what was on screen), then
-        // this frame's one resolution (D-4, D-11).
+        // this frame's one resolution (ADR-0031 §4; stage-6a-part-c-timeline.md D-11).
         self.play_deadline = timeline::tick(&mut self.view.timeline, &self.resolved, Instant::now());
         self.resolved = timeline::resolve(&self.view.timeline, self.view.product, self.view.cut, &snapshot);
         let resolved = self.resolved.clone();
@@ -446,7 +446,7 @@ impl App {
         let recent = state.recent_events(1).pop().map(|(_, s)| s);
         let palette = self.palettes.get(&view.product);
 
-        // City/site labels (§9.2): the declutter pass is recomputed only
+        // City/site labels (stage-5-map-underlays.md §9.2): the declutter pass is recomputed only
         // when its memoisation key changes, so a steady-state frame (no
         // pan/zoom/resize) costs nothing here. `avail` reserves the legend
         // and status-bar strips so a label never lands under either.
@@ -505,7 +505,7 @@ impl App {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 gpu.reconfigure();
-                // Late-failure guard (§4.4). A wrong adapter choice on a
+                // Late-failure guard (render-adapter-selection.md §4.4). A wrong adapter choice on a
                 // hybrid-GPU box shows up here: the compositor rejects the
                 // swapchain dmabufs, the surface goes Lost, and reconfigure
                 // runs against a dying wl_surface. Do not attempt re-
@@ -636,12 +636,12 @@ impl App {
         window.pre_present_notify();
         gpu.queue.present(surface_texture);
         // A frame presented cleanly — drop any latched uncaptured error so
-        // the late-failure guard (§4.4) only ever sees one raised *by* the
+        // the late-failure guard (render-adapter-selection.md §4.4) only ever sees one raised *by* the
         // reconfigure it is checking, not a stale one from earlier.
         let _ = gpu.take_uncaptured_error();
 
         // Frame pacing: honour egui's own repaint request when it is sooner
-        // than the idle tick (§3.3 — the most likely defect in this stage).
+        // than the idle tick (stage-4-first-pixels.md §3.3 — the most likely defect in this stage).
         let egui_delay = full_output
             .viewport_output
             .values()
@@ -651,7 +651,7 @@ impl App {
         let delay = if self.history_upload_pending { Duration::ZERO } else { egui_delay.min(IDLE_TICK) };
         self.next_deadline = Instant::now() + delay;
 
-        // A scrubber click or drag is operator input (D-12): applied after
+        // A scrubber click or drag is operator input (stage-6a-part-c-timeline.md D-12): applied after
         // the frame that saw it, then shown on the next one.
         if let Some(volume) = chrome_output.scrub_to {
             if self.view.timeline.mode != timeline::Mode::Paused(volume) {
@@ -662,8 +662,8 @@ impl App {
     }
 
     /// The time-derived chrome text, compared frame to frame so the data-age
-    /// and poll-health readouts tick even when `revision` is unchanged (§5).
-    /// The age is the live feed's (D-9), from the last frame's resolution —
+    /// and poll-health readouts tick even when `revision` is unchanged (stage-4-first-pixels.md §5).
+    /// The age is the live feed's (ADR-0031 §6), from the last frame's resolution —
     /// the volume it names only changes with `revision`, which redraws anyway.
     fn chrome_age_text(&self, snapshot: &radar_workstation::state::StateSnapshot) -> String {
         let poll = match snapshot.ingest.last_success {
@@ -684,7 +684,7 @@ impl App {
     }
 }
 
-/// When the event loop should next wake (D-11): the frame-pacing deadline,
+/// When the event loop should next wake (stage-6a-part-c-timeline.md D-11): the frame-pacing deadline,
 /// or the playback clock's next step if that is sooner. A stopped timeline
 /// (`play_deadline == None`) wakes exactly when it did before Part C.
 fn wake_at(next_deadline: Instant, play_deadline: Option<Instant>) -> Instant {
@@ -716,7 +716,7 @@ impl ApplicationHandler for App {
         // Some GPU init failures (a surface/adapter queue-family mismatch on
         // a nested or headless compositor) reach us as an *uncaptured* wgpu
         // validation error, i.e. a panic, not a `Result`. `panic = "unwind"`
-        // (release profile) lets us catch it and fail cleanly — §3.5's
+        // (release profile) lets us catch it and fail cleanly — stage-4-first-pixels.md §3.5's
         // "exit non-zero naming --headless", never a silent degrade.
         let init = {
             let window = window.clone();
@@ -772,7 +772,7 @@ impl ApplicationHandler for App {
         let radar = RadarRenderer::new(&gpu.device, gpu.config.format, gpu.surface_is_srgb, gpu.max_texture_dimension);
         let reference = ReferenceRenderer::new(&gpu.device, gpu.config.format);
 
-        // Map underlay (S5-e): the projection runs once, synchronously,
+        // Map underlay (stage-5-map-underlays.md S5-e): the projection runs once, synchronously,
         // here — the site is fixed for this process's lifetime, so there is
         // exactly one projection ever. `projected` is consumed by
         // `OverlayRenderer::new` (buffer creation) and dropped at the end
@@ -903,13 +903,13 @@ impl ApplicationHandler for App {
         // Idle tick: request a redraw when the data revision moved or the
         // time-derived chrome text (data age) changed since the last frame —
         // this is what keeps the "updated N s ago" readout live without a
-        // signalling path from the applier (§3.3, §5).
+        // signalling path from the applier (stage-4-first-pixels.md §3.3, §5).
         let snapshot = self.state.snapshot();
         let age_text = self.chrome_age_text(&snapshot);
         let revision_changed = self.last_drawn_revision != Some(snapshot.revision)
             || self.labels_cache_key.is_some_and(|k| k.obs_revision != snapshot.obs.revision);
         let now = Instant::now();
-        // While playing, the step is due: one redraw per frame step (D-11).
+        // While playing, the step is due: one redraw per frame step (stage-6a-part-c-timeline.md D-11).
         let play_step_due = self.play_deadline.is_some_and(|d| d <= now);
         if revision_changed || age_text != self.last_chrome_text || play_step_due {
             self.last_chrome_text = age_text;
@@ -1008,12 +1008,12 @@ mod tests {
         }
     }
 
-    /// FR-NI-4 / S4-g, ADR-0031 D-12: no sequence of state updates can move
+    /// FR-NI-4 / stage-4-first-pixels.md S4-g, stage-6a-part-c-timeline.md D-12: no sequence of state updates can move
     /// the view — in any timeline mode. The guarantee is structural
     /// (`timeline::resolve` takes `&Timeline`; nothing wires `ViewState` to
     /// `AppState`), and this test is the boundary marker for the next
     /// contributor. The playback clock (`tick`) is the one non-input writer
-    /// and is deliberately not run here. Extended per §9.4 (ADR-0028 §5):
+    /// and is deliberately not run here. Extended per stage-5-map-underlays.md §9.4 (ADR-0028 §5):
     /// the same guarantee for the label declutter pass.
     #[test]
     fn view_state_is_unchanged_by_any_sequence_of_state_updates() {
@@ -1048,7 +1048,7 @@ mod tests {
             let labels_before = labels::select(&candidates, &before, (1280.0, 800.0), avail);
 
             // Radar updates interleaved with surface-observation updates
-            // (design/surface-obs.md §7.4): neither may move the view.
+            // (FR-NI-4): neither may move the view.
             for (n, update) in state_updates().into_iter().enumerate() {
                 state.apply_event(update, Instant::now());
                 state.apply_obs(obs_update(n));

@@ -1,6 +1,6 @@
-//! View state and every screen↔world coordinate transform (S4-W4 §7.1).
+//! View state and every screen↔world coordinate transform (stage-4-first-pixels.md S4-W4 §7.1).
 //!
-//! **Spatial stability (FR-NI-4, S4-g).** Nothing in this module reads
+//! **Spatial stability (FR-NI-4, stage-4-first-pixels.md S4-g).** Nothing in this module reads
 //! `AppState` or a `StateSnapshot`, and — by the rule stated in `render`'s
 //! module doc — no function that *does* take a snapshot may take `&mut
 //! ViewState`. `ViewState` is mutated only by the functions here, called
@@ -61,20 +61,20 @@ pub struct ViewState {
     pub m_per_px: f64,
     pub product: DisplayProduct,
     /// The operator's selected tilt: a commanded cut angle, not an
-    /// elevation number (ADR-0031 D-2). `None` until the first PageUp/
+    /// elevation number (ADR-0031 §2). `None` until the first PageUp/
     /// PageDown — `timeline::resolve` reads it as the lowest live cut, so
-    /// the first-sweep default never writes into this struct (D-12).
+    /// the first-sweep default never writes into this struct (stage-6a-part-c-timeline.md D-12).
     pub cut: Option<CutKey>,
     /// Live / paused / playing, loop length and pacing (ADR-0031). Changed
-    /// by operator input and the playback clock only (D-12).
+    /// by operator input and the playback clock only (stage-6a-part-c-timeline.md D-12).
     pub timeline: Timeline,
     pub show_reference: bool,
-    /// Layer 6 (primary roads) toggle (FR-DR-3, S5-f). Unlike
+    /// Layer 6 (primary roads) toggle (FR-DR-3, stage-5-map-underlays.md S5-f). Unlike
     /// `show_reference`, this has no effect on the reference geometry pass
     /// — it gates `render::overlay::OverlayRenderer::draw`'s roads layer.
     pub show_highways: bool,
     /// Layer 7 (surface observation plots) display toggle, the `O` key
-    /// (design/surface-obs.md D-3). Display only — fetching is decided by
+    /// (ADR-0035 §2). Display only — fetching is decided by
     /// `obs.enabled` alone.
     pub show_obs: bool,
 }
@@ -96,7 +96,7 @@ impl ViewState {
     }
 
     /// Reset navigation to the default (site-centred, 230 km) **without**
-    /// touching the selected product, tilt or timeline — `Home` (§7.2).
+    /// touching the selected product, tilt or timeline — `Home` (stage-4-first-pixels.md §7.2).
     pub fn reset_navigation(&mut self, viewport: Viewport) {
         self.center_m = (0.0, 0.0);
         self.m_per_px = fit_range(DEFAULT_RANGE_M, viewport);

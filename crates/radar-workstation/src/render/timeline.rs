@@ -1,17 +1,17 @@
 //! The timeline (Stage 6a Part C, ADR-0031): the operator-visible time axis
 //! over the frames ADR-0030 retains. Pure — no window, no GPU, no clock read
-//! beyond the `now` its callers pass — so every row of the plan's §4 test
+//! beyond the `now` its callers pass — so every row of stage-6a-part-c-timeline.md §4's test
 //! matrix is an ordinary unit test.
 //!
-//! **Resolution (D-4).** [`resolve`] turns `(Timeline, product, cut,
+//! **Resolution (ADR-0031 §4).** [`resolve`] turns `(Timeline, product, cut,
 //! snapshot)` into one [`Resolved`] per frame, which every consumer reads:
 //! the radar draw, residency, the status bar, the scrubber and the cursor
 //! readout. `Live` shows the live fold, exactly as before. Every other
-//! position shows **only that frame's own sweeps**. A frame where the D-3
+//! position shows **only that frame's own sweeps**. A frame where the ADR-0031 §3
 //! rule finds nothing shows no radar data and says so. Nothing is ever
 //! substituted.
 //!
-//! **ViewState rule (D-12).** [`Timeline`] lives in `ViewState`. It changes
+//! **ViewState rule (stage-6a-part-c-timeline.md D-12).** [`Timeline`] lives in `ViewState`. It changes
 //! on operator input ([`step`], [`toggle_play`], [`jump_to_live`],
 //! [`adjust_loop`], [`pin`]) and on the playback clock ([`tick`]) while
 //! `Playing` — never on a state update. `resolve` takes `&Timeline`, and
@@ -28,12 +28,12 @@ use radar_workstation::state::history::{self, Frame};
 use radar_workstation::state::StateSnapshot;
 
 /// Where the display is on the time axis (FR-TL-1). Every launch starts
-/// `Live`; the mode is never persisted (D-7).
+/// `Live`; the mode is never persisted (stage-6a-part-c-timeline.md D-7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
     Live,
     Paused(VolumeId),
-    /// `next_step` is when [`tick`] next advances `at` (D-11).
+    /// `next_step` is when [`tick`] next advances `at` (stage-6a-part-c-timeline.md D-11).
     Playing { at: VolumeId, next_step: Instant },
 }
 
@@ -67,24 +67,24 @@ impl Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timeline {
     pub mode: Mode,
-    /// The loop window is the newest `loop_frames` retained frames (D-7).
+    /// The loop window is the newest `loop_frames` retained frames (stage-6a-part-c-timeline.md D-7).
     pub loop_frames: usize,
     pub frame_interval: Duration,
     /// Extra hold on the window's last frame before wrapping.
     pub dwell: Duration,
     /// Play was refused because fewer than two frames in the window carry
-    /// the selection (D-7). Cleared by the next timeline action.
+    /// the selection (stage-6a-part-c-timeline.md D-7). Cleared by the next timeline action.
     pub play_refused: bool,
 }
 
 impl Timeline {
-    /// A `Live` timeline (D-7: every launch starts live).
+    /// A `Live` timeline (stage-6a-part-c-timeline.md D-7: every launch starts live).
     pub fn new(loop_frames: usize, frame_interval: Duration, dwell: Duration) -> Self {
         let loop_frames = loop_frames.clamp(*LOOP_RANGE.start(), *LOOP_RANGE.end());
         Self { mode: Mode::Live, loop_frames, frame_interval, dwell, play_refused: false }
     }
 
-    /// The D-13 config keys, defaulted where absent.
+    /// The stage-6a-part-c-timeline.md D-13 config keys, defaulted where absent.
     pub fn from_config(cfg: &Config) -> Self {
         Self::new(
             cfg.timeline_loop_frames.unwrap_or(config::TIMELINE_LOOP_FRAMES_DEFAULT),
@@ -108,22 +108,22 @@ pub struct DisplayedScan {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Position {
     pub volume: VolumeId,
-    /// The frame carries the selection under D-3. A frame that does not is
-    /// drawn hollow and skipped by step and play (D-4).
+    /// The frame carries the selection under ADR-0031 §3. A frame that does not is
+    /// drawn hollow and skipped by step and play (ADR-0031 §4).
     pub satisfies: bool,
-    /// Inside the newest-`loop_frames` window (D-7).
+    /// Inside the newest-`loop_frames` window (stage-6a-part-c-timeline.md D-7).
     pub in_loop: bool,
 }
 
-/// One frame's resolution of the timeline against a snapshot (D-4).
+/// One frame's resolution of the timeline against a snapshot (ADR-0031 §4).
 #[derive(Debug, Clone, Default)]
 pub struct Resolved {
     pub kind: ModeKind,
     /// The cut in effect: the operator's, or the lowest live cut until they
     /// choose one (the first-sweep default, resolved here rather than
-    /// written into `ViewState` — D-12).
+    /// written into `ViewState` — stage-6a-part-c-timeline.md D-12).
     pub cut: Option<CutKey>,
-    /// The frame shown when not `Live` (after the D-8 eviction fallback).
+    /// The frame shown when not `Live` (after the ADR-0031 §4 eviction fallback).
     pub focus: Option<VolumeId>,
     /// The grid to draw, or `None` for "no data" — never a substitute.
     pub grid: Option<Arc<SweepGrid>>,
@@ -132,7 +132,7 @@ pub struct Resolved {
     /// The volume on screen: `focus`'s frame, or `source` when `Live`.
     pub scan: Option<DisplayedScan>,
     /// What `Live` would show — the live feed the age readout and its stale
-    /// alert always measure (D-9).
+    /// alert always measure (ADR-0031 §6).
     pub live_scan: Option<DisplayedScan>,
     pub live_source: Option<VolumeId>,
     /// Every retained frame, oldest → newest.
@@ -140,7 +140,7 @@ pub struct Resolved {
     /// The distinct cuts PageUp/PageDown walk: the live fold's when `Live`,
     /// the focus frame's otherwise.
     pub cuts: Vec<CutKey>,
-    /// `Some(pinned)` when the paused frame aged out of the ring (D-8).
+    /// `Some(pinned)` when the paused frame aged out of the ring (ADR-0031 §4).
     pub pinned_evicted: Option<VolumeId>,
 }
 
@@ -148,7 +148,7 @@ fn scan_of(frame: &Frame) -> DisplayedScan {
     DisplayedScan { volume: frame.volume, vcp_number: frame.vcp_number }
 }
 
-/// D-4 / D-8. Pure: reads `snapshot`, never mutates the timeline.
+/// ADR-0031 §4. Pure: reads `snapshot`, never mutates the timeline.
 pub fn resolve(tl: &Timeline, product: DisplayProduct, view_cut: Option<CutKey>, snapshot: &StateSnapshot) -> Resolved {
     let frames = &snapshot.frames;
     let live_cuts = cut::distinct_cuts(snapshot.sweeps.iter().flat_map(|s| s.grids.iter()));
@@ -184,8 +184,8 @@ pub fn resolve(tl: &Timeline, product: DisplayProduct, view_cut: Option<CutKey>,
         };
     };
 
-    // D-8: a position whose frame aged out resolves to the oldest frame
-    // that satisfies D-3 (else the oldest) — without touching the timeline.
+    // ADR-0031 §4: a position whose frame aged out resolves to the oldest frame
+    // that satisfies ADR-0031 §3 (else the oldest) — without touching the timeline.
     let (frame, evicted) = match find_frame(position) {
         Some(f) => (Some(f), None),
         None => {
@@ -221,18 +221,18 @@ pub fn current_index(r: &Resolved) -> Option<usize> {
     index_of(r, v)
 }
 
-/// Indices in the loop window that satisfy D-3, ascending.
+/// Indices in the loop window that satisfy ADR-0031 §3, ascending.
 fn playable(r: &Resolved) -> Vec<usize> {
     r.positions.iter().enumerate().filter(|(_, p)| p.in_loop && p.satisfies).map(|(i, _)| i).collect()
 }
 
 /// How many frames in the loop window carry the selection — the count the
-/// status bar states when Play is refused (D-7).
+/// status bar states when Play is refused (stage-6a-part-c-timeline.md D-7).
 pub fn playable_count(r: &Resolved) -> usize {
     playable(r).len()
 }
 
-/// `frame_interval`, plus `dwell` on the window's last playable frame (D-7).
+/// `frame_interval`, plus `dwell` on the window's last playable frame (stage-6a-part-c-timeline.md D-7).
 fn hold(tl: &Timeline, window: &[usize], i: usize) -> Duration {
     if window.last() == Some(&i) {
         tl.frame_interval + tl.dwell
@@ -241,7 +241,7 @@ fn hold(tl: &Timeline, window: &[usize], i: usize) -> Duration {
     }
 }
 
-/// Pin the frame currently displayed, so the image does not change (D-4).
+/// Pin the frame currently displayed, so the image does not change (ADR-0031 §4).
 /// From `Live` that is the frame holding the displayed grid.
 pub fn pause(tl: &mut Timeline, r: &Resolved) {
     tl.play_refused = false;
@@ -250,14 +250,14 @@ pub fn pause(tl: &mut Timeline, r: &Resolved) {
     }
 }
 
-/// Pin `volume` — a scrubber click or drag (D-4).
+/// Pin `volume` — a scrubber click or drag (ADR-0031 §4).
 pub fn pin(tl: &mut Timeline, volume: VolumeId) {
     tl.play_refused = false;
     tl.mode = Mode::Paused(volume);
 }
 
 /// `[` (`forward = false`) / `]` (`forward = true`): one satisfying frame
-/// back or forward across the whole ring, no wrap (D-7). Stops playback.
+/// back or forward across the whole ring, no wrap (stage-6a-part-c-timeline.md D-7). Stops playback.
 /// `]` past the newest frame returns to `Live`; `[` at the oldest stays.
 pub fn step(tl: &mut Timeline, r: &Resolved, forward: bool) {
     tl.play_refused = false;
@@ -279,7 +279,7 @@ pub fn step(tl: &mut Timeline, r: &Resolved, forward: bool) {
     }
 }
 
-/// `Space` (D-7). Playing → paused on the displayed frame. Otherwise play
+/// `Space` (stage-6a-part-c-timeline.md D-7). Playing → paused on the displayed frame. Otherwise play
 /// the loop window from the pinned frame if it is in the window, else from
 /// the window's oldest — unless fewer than two of its frames carry the
 /// selection, in which case nothing changes and `play_refused` is set.
@@ -308,14 +308,14 @@ pub fn jump_to_live(tl: &mut Timeline) {
     tl.mode = Mode::Live;
 }
 
-/// `,` / `.`: one frame shorter / longer, within 2..=64 (D-6).
+/// `,` / `.`: one frame shorter / longer, within 2..=64 (stage-6a-part-c-timeline.md D-6).
 pub fn adjust_loop(tl: &mut Timeline, delta: i32) {
     tl.play_refused = false;
     let next = tl.loop_frames as i64 + delta as i64;
     tl.loop_frames = next.clamp(*LOOP_RANGE.start() as i64, *LOOP_RANGE.end() as i64) as usize;
 }
 
-/// The playback clock (D-11), once per redraw. Returns the next deadline
+/// The playback clock (stage-6a-part-c-timeline.md D-11), once per redraw. Returns the next deadline
 /// while `Playing` and `None` otherwise — a stopped timeline adds no
 /// redraws (FR-TL-9). Advances to the next playable frame in the window,
 /// wrapping after the last; a newly arrived volume simply extends the
@@ -337,7 +337,7 @@ pub fn tick(tl: &mut Timeline, r: &Resolved, now: Instant) -> Option<Instant> {
     Some(next_step)
 }
 
-/// The frame residency keeps fully resident (D-5): the pinned frame while
+/// The frame residency keeps fully resident (ADR-0031 §5): the pinned frame while
 /// `Paused`, the newest (`None`) while `Live` or `Playing`.
 pub fn residency_focus(r: &Resolved) -> Option<VolumeId> {
     match r.kind {
@@ -349,7 +349,7 @@ pub fn residency_focus(r: &Resolved) -> Option<VolumeId> {
 /// PageUp (`dir > 0`) / PageDown: the next distinct cut above / below
 /// `current` among `cuts` (ascending). From no cut, or a cut this source
 /// lacks, it moves to the nearest one in the direction pressed. `None` when
-/// there is nothing to move to — the selection stays put (§3.8).
+/// there is nothing to move to — the selection stays put (stage-4-first-pixels.md §3.8).
 pub fn step_cut(cuts: &[CutKey], current: Option<CutKey>, dir: i32) -> Option<CutKey> {
     let Some(current) = current else { return cuts.first().copied() };
     if dir > 0 {
@@ -359,8 +359,8 @@ pub fn step_cut(cuts: &[CutKey], current: Option<CutKey>, dir: i32) -> Option<Cu
     }
 }
 
-/// What layer 7 (surface observations, design/surface-obs.md D-8) reads to
-/// know which time to draw (D-10). The only timeline accessor outside the
+/// What layer 7 (surface observations, ADR-0035 §6) reads to
+/// know which time to draw (ADR-0031 §7). The only timeline accessor outside the
 /// display path.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TimeContext {

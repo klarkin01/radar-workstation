@@ -1,4 +1,4 @@
-// Reference geometry pass (S4-W5 §8): range rings, azimuth spokes, and the
+// Reference geometry pass (stage-4-first-pixels.md S4-W5 §8): range rings, azimuth spokes, and the
 // site marker, as a LineList in world (metre) coordinates. Pan and zoom are
 // the uniform — the vertex buffer is built once at startup.
 

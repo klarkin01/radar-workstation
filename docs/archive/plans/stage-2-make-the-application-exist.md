@@ -3,10 +3,10 @@
 **Status:** Implemented — see §12 Results
 **Drafted:** 2026-07-31
 **Implemented:** 2026-07-31
-**Implements:** `docs/project-inventory.md` §6, Stage 2 (items 6–9)
+**Implements:** `docs/archive/project-inventory.md` §6, Stage 2 (items 6–9)
 **Baseline commit:** `7df19d6` (working tree clean)
 **Toolchain:** rustc 1.95.0 / cargo 1.95.0, `x86_64-unknown-linux-gnu`
-**Predecessor:** `docs/plans/stage-0-1-close-the-acquisition-path.md` (implemented; see its §8 Results)
+**Predecessor:** `docs/archive/plans/stage-0-1-close-the-acquisition-path.md` (implemented; see its §8 Results)
 
 This plan is written to be executed in a later session. It carries every decision already
 taken so implementation does not need to re-derive them from the ADRs. Where a decision is

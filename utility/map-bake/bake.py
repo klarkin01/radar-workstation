@@ -4,7 +4,7 @@ plus its `bundle.manifest.txt`) from five committed/downloaded shapefile
 sources: three Natural Earth boundary/coastline layers, the TIGER primary
 roads layer, and Natural Earth's populated places (city labels).
 
-Implements docs/plans/stage-5-map-underlays.md §4 (ADR-0025 §2, ADR-0028,
+Implements docs/archive/plans/stage-5-map-underlays.md §4 (ADR-0025 §2, ADR-0028,
 ADR-0029). stdlib only — see ADR-0029 §5's "no third-party parser was
 installed to answer a question about not shipping one," which applies here
 too. Digest-verified against a fixed provenance table before anything is
@@ -184,7 +184,7 @@ def read_shp_records(
     """Every record in a PolyLine/Polygon shapefile, as (record_bbox, parts) —
     `record_bbox` is the shape's own stored box (covering every part/ring in
     the record), which is what the 700 km footprint filter is applied
-    against (§4.3): a record's far-flung minor ring (a small offshore island
+    against (stage-5-map-underlays.md §4.3): a record's far-flung minor ring (a small offshore island
     in a states/provinces polygon, say) is kept or dropped with the rest of
     its feature, not filtered in isolation. Parts of fewer than 2 points are
     dropped. Polygon rings are treated as closed polylines — all rings,
@@ -429,7 +429,7 @@ def build_bundle(
         )
 
     # The label "layer" carries no parts of its own (first_part/part_count
-    # are 0 — §5.1) but is still one row in the layer table so an unknown-
+    # are 0 — stage-5-map-underlays.md §5.1) but is still one row in the layer table so an unknown-
     # kind skip and a known-kind draw share the same iteration shape.
     layer_table += struct.pack("<III", LABEL_KIND, 0, 0)
 

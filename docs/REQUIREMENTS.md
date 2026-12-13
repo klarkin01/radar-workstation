@@ -414,7 +414,7 @@ installation.
 
 **FR-CP-1.** User configuration (active site, color table selections, surface
 observation settings, tile provider URL, toggleable layer states) must persist across
-application restarts. <!-- amended 2026-09-02 (Stage 5, `docs/plans/stage-5-map-underlays.md`):
+application restarts. <!-- amended 2026-09-02 (Stage 5, `docs/archive/plans/stage-5-map-underlays.md`):
 "toggleable layer states" is now realized — `view.highways` (layer 6 since ADR-0032) and `view.reference`
 (range rings/spokes) round-trip through `config::load`/`save`, the same line-preserving,
 atomic, one-key-per-line pattern `view.product` already used. --> <!-- amended 2026-11-27
@@ -433,7 +433,7 @@ configuration file, applying defaults. It must not crash on malformed configurat
 
 ### 2.11 Timeline
 
-Added 2026-11-22 (Stage 6a Part C, `docs/plans/stage-6a-part-c-timeline.md`). The
+Added 2026-11-22 (Stage 6a Part C, `docs/archive/plans/stage-6a-part-c-timeline.md`). The
 operator-visible time axis over the volumes FR-DA-10 retains. Semantics:
 [ADR-0031](adr/0031-timeline-semantics.md).
 
@@ -531,7 +531,7 @@ These are design targets. They must be validated during development, not assumed
 | Time to first render after launch | < 2 seconds |
 | Time to display after site change | < 5 seconds on a normal network connection |
 | Memory per instance, history disabled (`history.budget_mb = 0`) | < 200 MB (the Stage 5 footprint) |
-| Memory per instance, default history retention | < 200 MB + `history.budget_mb` (see ADR-0030) |
+| Memory per instance, default history retention | < 200 MB + `history.budget_mb` (see ADR-0030, ADR-0037) |
 | GPU memory per instance | < 128 MB |
 | Multiple simultaneous instances | No meaningful resource contention |
 
@@ -540,6 +540,11 @@ survive volume history retention (~30-40 MB per retained volume, measured) witho
 disabling the feature or silently exceeding the target. The target is restated rather
 than exceeded — see ADR-0030 §"Decision" 5 for the measured frame sizes and the chosen
 default (`history.frames = 12`, `history.budget_mb = 320`). -->
+
+<!-- amended 2026-12-13 (ADR-0037): the default `history.budget_mb` is 512, so the
+default-history row evaluates to < 712 MB per instance, about 2.8 GB at four instances.
+The 320 default held only 8–11 frames on the measured VCPs, short of the 12 that
+`history.frames` asks for. -->
 
 **NFR-P-1.** Multiple simultaneous instances — each monitoring a different radar site
 — must be a supported and well-tested use case. Resource usage must scale approximately

@@ -1,7 +1,7 @@
 # ADR-0004: Use tokio for Asynchronous I/O
 
 ## Status
-Accepted
+Superseded by [ADR-0036](0036-std-threads-no-async-runtime.md) (2026-12-05)
 
 ## Context
 The application must perform continuous non-blocking network I/O — polling for new NEXRAD

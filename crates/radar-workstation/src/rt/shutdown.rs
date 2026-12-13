@@ -1,6 +1,6 @@
 //! The shutdown signal: one [`ShutdownTrigger`] held by whoever owns the
 //! pipeline, any number of [`Shutdown`] observers. Built on [`super::watch`],
-//! so a dropped trigger closes the watch, which counts as shutdown (DEC-12).
+//! so a dropped trigger closes the watch, which counts as shutdown (ADR-0036 §5).
 
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -15,7 +15,7 @@ pub fn shutdown() -> (ShutdownTrigger, Shutdown) {
 }
 
 /// Sets the signal. Dropping it without triggering also counts as shutdown
-/// (DEC-12).
+/// (ADR-0036 §5).
 pub struct ShutdownTrigger(Publisher<bool>);
 
 impl ShutdownTrigger {
@@ -35,7 +35,7 @@ impl ShutdownTrigger {
 pub struct Shutdown(Reader<bool>);
 
 impl Shutdown {
-    /// True if the signal is set, or if the trigger was dropped (DEC-12).
+    /// True if the signal is set, or if the trigger was dropped (ADR-0036 §5).
     pub fn is_set(&self) -> bool {
         self.0.is_closed_or(|set| *set)
     }
@@ -73,7 +73,7 @@ impl Shutdown {
     /// Runs `once` in slices of at most [`SHUTDOWN_SLICE`] until it returns
     /// something other than a timeout, `timeout` passes, or shutdown is set.
     /// This is how one thread waits on two conditions without a `select!`
-    /// (DEC-11). `once` gets the slice length and runs at least once, so a
+    /// (ADR-0036 §5). `once` gets the slice length and runs at least once, so a
     /// condition that already holds is seen even with a zero `timeout`.
     fn sliced<R>(
         &self,

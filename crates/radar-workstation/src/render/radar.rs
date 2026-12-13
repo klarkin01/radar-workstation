@@ -1,4 +1,4 @@
-//! The radar pass (S4-W3 §6): one R8Uint texture per gridded product/sweep,
+//! The radar pass (stage-4-first-pixels.md S4-W3 §6): one R8Uint texture per gridded product/sweep,
 //! one 256-entry LUT uniform per (product, effective scale/offset), and a
 //! single full-screen-triangle draw of the *selected* grid per frame
 //! (ADR-0023).
@@ -7,7 +7,7 @@
 //! `render::ViewState` — they never touch this module's caches, which is
 //! what makes FR-RP-7's "zero texture uploads across a switch" true by
 //! construction. `plan_sync` is extracted as a pure function so that claim
-//! is testable without a GPU (§11.1).
+//! is testable without a GPU (stage-4-first-pixels.md §11.1).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -46,7 +46,7 @@ pub fn grid_key(volume: VolumeId, grid: &SweepGrid) -> GridKey {
 /// bounds the loop (ADR-0030 §3.7) — `history.budget_mb` is.
 const HISTORY_GPU_BUDGET_BYTES: usize = 76 * 1024 * 1024;
 
-/// What residency is planned for this frame (ADR-0031 D-5) — built from the
+/// What residency is planned for this frame (ADR-0031 §5) — built from the
 /// frame's one `timeline::Resolved`.
 #[derive(Debug, Clone, Copy)]
 pub struct Selection<'a> {
@@ -74,7 +74,7 @@ fn push_unique(resident: &mut Vec<(GridKey, Arc<SweepGrid>)>, volume: VolumeId, 
     }
 }
 
-/// What must be GPU-resident this frame (ADR-0030 §3.7, ADR-0031 D-5), in
+/// What must be GPU-resident this frame (ADR-0030 §3.7, ADR-0031 §5), in
 /// upload-priority order:
 ///
 /// 1. the displayed grid;
@@ -82,7 +82,7 @@ fn push_unique(resident: &mut Vec<(GridKey, Arc<SweepGrid>)>, volume: VolumeId, 
 ///    else the newest — so a product or tilt switch uploads nothing for the
 ///    frame on screen (FR-RP-7, FR-TL-10);
 /// 3. the newest frame's selected grid, which a focus change never evicts;
-/// 4. the tail: every other frame's D-3 grid for `(product, cut)`
+/// 4. the tail: every other frame's ADR-0031 §3 grid for `(product, cut)`
 ///    (`Frame::grid_at_cut` — the very lookup playback displays), so a loop
 ///    runs upload-free once resident (FR-TL-9). Oldest drop first when
 ///    `budget_bytes` binds; 1–3 are never dropped.
@@ -147,7 +147,7 @@ pub struct SyncPlan {
 /// what is cached and what `residency` says should be resident. A grid is
 /// re-uploaded only when it is new or its `Arc` identity changed — holding
 /// the `Arc` in the cache is what makes `Arc::ptr_eq` a sound identity test
-/// (§6.2). `to_upload` keeps `entries`' own order, which `residency` makes
+/// (stage-4-first-pixels.md §6.2). `to_upload` keeps `entries`' own order, which `residency` makes
 /// its priority order (displayed grid, then the focus frame, then the tail),
 /// so the frame on screen is never the one that waits; evictions are never
 /// rate-limited — freeing is free, and a bounded cache must be allowed to
@@ -173,7 +173,7 @@ pub fn plan_sync(
     SyncPlan { to_upload: needs_upload, to_evict, more_pending }
 }
 
-// --- sRGB (§6.4): convert the LUT once on the CPU, never per pixel ---
+// --- sRGB (stage-4-first-pixels.md §6.4): convert the LUT once on the CPU, never per pixel ---
 
 fn srgb_to_linear(c: u8) -> f32 {
     let s = c as f32 / 255.0;
@@ -244,7 +244,7 @@ struct CachedGrid {
     texture_view: wgpu::TextureView,
 }
 
-/// Cap on distinct LUTs held (§6.3). Velocity's effective scale/offset vary
+/// Cap on distinct LUTs held (stage-4-first-pixels.md §6.3). Velocity's effective scale/offset vary
 /// per sweep, so this is not "one per product" — but an unbounded cache
 /// keyed on float bits in a multi-hour process is a leak with a friendly
 /// name (the pattern `RetainedGridSetBounded` names for the event log).
@@ -370,7 +370,7 @@ impl RadarRenderer {
     /// Upload textures for every grid `residency` says should be resident
     /// this frame for `sel`, evict what it dropped, and return any events (a
     /// grid too large for the device, the LUT cache bounded) plus whether
-    /// the upload budget still has work left (§3.7) — the caller requests an
+    /// the upload budget still has work left (stage-6a-part-b-retain-history.md §3.7) — the caller requests an
     /// immediate redraw when it does, so the tail fills over a few frames
     /// rather than stalling one. Runs only when `revision` or
     /// [`Selection::key`] changed — the caller checks.
@@ -404,7 +404,7 @@ impl RadarRenderer {
                 continue;
             }
             // Make sure this grid's LUT exists too, evicting if capped —
-            // before the upload, which moves `grid` (the fix for §2.2: the
+            // before the upload, which moves `grid` (the fix for stage-6a-part-b-retain-history.md §2.2: the
             // cache now stores the `Arc` it was handed, not a fresh deep
             // copy under a fresh `Arc`, so `Arc::ptr_eq` above is a sound
             // identity test on the *next* call).
@@ -489,7 +489,7 @@ impl RadarRenderer {
     /// Exposes exactly the plan `sync` would compute against the *current*
     /// cache, without mutating anything — lets a test call `sync` once,
     /// then assert a second, hypothetical call would upload nothing. This
-    /// is the only way to observe the §2.2 regression from outside the
+    /// is the only way to observe the stage-6a-part-b-retain-history.md §2.2 regression from outside the
     /// module: a pure test can't reach it, because it's a property of what
     /// `sync` already put in the cache, not of `plan_sync` in isolation.
     fn plan_for_test(&self, snapshot: &StateSnapshot, sel: &Selection) -> SyncPlan {
@@ -501,7 +501,7 @@ impl RadarRenderer {
 }
 
 /// Uploads `grid` and stores the very `Arc` the caller handed in — not a
-/// deep copy under a fresh `Arc` (the §2.2 defect: `plan_sync`'s
+/// deep copy under a fresh `Arc` (the stage-6a-part-b-retain-history.md §2.2 defect: `plan_sync`'s
 /// `Arc::ptr_eq` identity test can only ever be sound if the cache holds
 /// the same allocation `residency` produced, so a later call sees "already
 /// uploaded" instead of re-uploading everything on every revision).
@@ -522,7 +522,7 @@ fn upload_grid(device: &wgpu::Device, queue: &wgpu::Queue, grid: Arc<SweepGrid>)
         view_formats: &[],
     });
     // write_texture stages internally and does not impose the 256-byte row
-    // alignment copy_buffer_to_texture would (§6.1) — tightly packed rows.
+    // alignment copy_buffer_to_texture would (stage-4-first-pixels.md §6.1) — tightly packed rows.
     queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &texture,
@@ -633,7 +633,7 @@ mod tests {
 
     #[test]
     fn residency_selects_a_split_cuts_surveillance_ref_in_the_tail() {
-        // Elevations 1 (surveillance) and 2 (Doppler) share 0.5°; D-3 picks
+        // Elevations 1 (surveillance) and 2 (Doppler) share 0.5°; ADR-0031 §3 picks
         // the longer range. Same range here, so the higher number would win —
         // give the surveillance half more gates to make the rule bite.
         let mut older = (*frame(100, 35, &[(2, 0.5, &[REF, VEL])])).clone();
@@ -692,7 +692,7 @@ mod tests {
         assert_eq!(entries.len(), 1, "the older frame has no matching grid: simply absent, no placeholder, no panic");
     }
 
-    // --- Part C (ADR-0031 D-5, plan §5.3) ---
+    // --- Part C (ADR-0031 §5, stage-6a-part-c-timeline.md step 5.3) ---
 
     fn paused_on(frames: &[Arc<Frame>], product: DisplayProduct, cut_deg: f32, focus: VolumeId) -> Selection<'_> {
         let f = frames.iter().find(|f| f.volume == focus).unwrap();
@@ -723,8 +723,8 @@ mod tests {
         let mut cached = HashMap::new();
         upload_all(&mut cached, &residency(&frames, &sel(REF, 0.5), usize::MAX));
 
-        // Playing: focus is the newest (D-5), and the displayed grid steps
-        // through every frame's D-3 selection.
+        // Playing: focus is the newest (ADR-0031 §5), and the displayed grid steps
+        // through every frame's ADR-0031 §3 selection.
         for f in &frames {
             let displayed = f.grid_at_cut(REF, Some(cut_key(0.5))).map(|g| (f.volume, g));
             let playing = Selection { displayed, ..sel(REF, 0.5) };
@@ -829,8 +829,8 @@ mod tests {
     // GPU. Run manually with:
     //   cargo test -p radar-workstation --bins -- --ignored --nocapture
     // The full pixel-for-pixel comparison against `utility/radar-viz`'s
-    // `render_grid_ppi` (§11.2 test 2) is NOT implemented here: `render` is a
-    // binary-side module (S4-f) and `radar-viz` — which owns that CPU
+    // `render_grid_ppi` (stage-4-first-pixels.md §11.2 test 2) is NOT implemented here: `render` is a
+    // binary-side module (stage-4-first-pixels.md S4-f) and `radar-viz` — which owns that CPU
     // reference renderer — cannot reach it. See stage-4-first-pixels.md §16.
 
     fn try_device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -876,7 +876,7 @@ mod tests {
         let selection = Selection { displayed: Some((volume(0), &g)), ..sel(REF, 0.5) };
         renderer.sync(&device, &queue, &snapshot, &selection, &palettes);
 
-        // The direct regression for §2.2: syncing the very same snapshot a
+        // The direct regression for stage-6a-part-b-retain-history.md §2.2: syncing the very same snapshot a
         // second time must find everything already cached under the same
         // `Arc` identity, and therefore plan zero uploads — no pure test can
         // catch this, since it is a property of what `sync` actually put in

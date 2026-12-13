@@ -43,7 +43,7 @@ pub struct ClientConfig {
 }
 
 impl ClientConfig {
-    /// The METAR fetch (design/surface-obs.md D-2, ADR-0035): a 2 MB body cap
+    /// The METAR fetch (ADR-0035 §1): a 2 MB body cap
     /// — a 400-report response measured at tens of kB, so roughly 40x
     /// headroom — and a 15 s body timeout. Connect, TLS and header timeouts
     /// are the defaults.

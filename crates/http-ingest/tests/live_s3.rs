@@ -1,4 +1,4 @@
-//! Live validation against real S3 (ADR-0014 Phase 3). All tests here are
+//! Live validation against real S3 (0014-http-ingest-implementation.md Phase 3). All tests here are
 //! `#[ignore]`d — they are not part of default CI. Run with:
 //!
 //!   cargo test -p http-ingest -- --ignored
@@ -76,7 +76,7 @@ fn list_prefix_with_delimiter_groups_by_common_prefix() {
     // The chunks bucket's real key layout is `SITE/<volume-seq>/<timestamp>-
     // <n>-<kind>` (confirmed live 2026-07-31; corrects an earlier assumption
     // of `SITE/YYYY/MM/DD/HH/...` recorded here and in `current_hour_anchor`
-    // — see docs/plans/dependency-inventory-remediation.md, W1 Results).
+    // — see docs/archive/plans/dependency-inventory-remediation.md, W1 Results).
     // `delimiter=/` groups keys by that first path segment into
     // `<CommonPrefixes>`, which is what `S3Poller::list_volume_folders`
     // relies on to enumerate volumes without paging through every chunk.

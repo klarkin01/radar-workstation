@@ -2,19 +2,19 @@
 
 **Status:** Implemented 2026-09-02 — see §18 Results
 **Drafted:** 2026-09-02
-**Implements:** `docs/project-inventory.md` §6, Stage 5 (items 19–22)
+**Implements:** `docs/archive/project-inventory.md` §6, Stage 5 (items 19–22)
 **Baseline commit:** `7ada4c3` (branch `map_underlays`; the working tree carries
 ADR-0025 through ADR-0029 as untracked files plus documentation edits — **commit those
 first**, see §17)
 **Toolchain:** rustc 1.95.0 / cargo 1.95.0, `x86_64-unknown-linux-gnu`
-**Predecessors:** `docs/plans/stage-0-1-close-the-acquisition-path.md` (§8 Results),
-`docs/plans/stage-2-make-the-application-exist.md` (§12 Results),
-`docs/plans/stage-3-compute-layer.md` (§15 Results),
-`docs/plans/stage-4-first-pixels.md` (§16 Results)
-**Governing ADRs:** [0025](../adr/0025-bundled-overlay-geometry.md) (bundle),
-[0028](../adr/0028-city-labels.md) (labels), [0029](../adr/0029-primary-roads-simplification.md)
-(road simplification), [0026 §1–§2](../adr/0026-tile-http-boundary.md) (the `Bucket` enum
-only), [0022](../adr/0022-render-loop-hosting.md)/[0023](../adr/0023-radar-sampling-in-screen-space.md)
+**Predecessors:** `docs/archive/plans/stage-0-1-close-the-acquisition-path.md` (§8 Results),
+`docs/archive/plans/stage-2-make-the-application-exist.md` (§12 Results),
+`docs/archive/plans/stage-3-compute-layer.md` (§15 Results),
+`docs/archive/plans/stage-4-first-pixels.md` (§16 Results)
+**Governing ADRs:** [0025](../../adr/0025-bundled-overlay-geometry.md) (bundle),
+[0028](../../adr/0028-city-labels.md) (labels), [0029](../../adr/0029-primary-roads-simplification.md)
+(road simplification), [0026 §1–§2](../../adr/0026-tile-http-boundary.md) (the `Bucket` enum
+only), [0022](../../adr/0022-render-loop-hosting.md)/[0023](../../adr/0023-radar-sampling-in-screen-space.md)
 (the render loop this extends)
 
 This plan is written to be executed in a later session. It carries every decision already

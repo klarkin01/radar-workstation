@@ -2,12 +2,12 @@
 
 **Status:** Implemented 2026-08-28 — see §16 Results
 **Drafted:** 2026-08-28
-**Implements:** `docs/project-inventory.md` §6, Stage 4 (items 14–18)
+**Implements:** `docs/archive/project-inventory.md` §6, Stage 4 (items 14–18)
 **Baseline commit:** `bc040f6` (working tree clean, branch `compute_layer`)
 **Toolchain:** rustc 1.95.0 / cargo 1.95.0, `x86_64-unknown-linux-gnu`
-**Predecessors:** `docs/plans/stage-0-1-close-the-acquisition-path.md` (§8 Results),
-`docs/plans/stage-2-make-the-application-exist.md` (§12 Results),
-`docs/plans/stage-3-compute-layer.md` (§15 Results)
+**Predecessors:** `docs/archive/plans/stage-0-1-close-the-acquisition-path.md` (§8 Results),
+`docs/archive/plans/stage-2-make-the-application-exist.md` (§12 Results),
+`docs/archive/plans/stage-3-compute-layer.md` (§15 Results)
 
 This plan is written to be executed in a later session. It carries every decision already
 taken so implementation does not need to re-derive them from the ADRs or re-open the
@@ -46,7 +46,7 @@ Stage 4 opens **no** new open questions and closes none of the four outstanding 
 | The fold limit Q9 promised to state is stated | The velocity legend shows ±Nyquist from `SweepGrid::nyquist_velocity_mps` and a labelled `RF` swatch |
 | Four instances are still lightweight (Principle 3, NFR-P-1) | Idle CPU and frame count measured for 1 and 4 instances in §14; idle instances render on a 2 Hz tick, not at 60 fps |
 | Nothing regressed | `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo deny check`, `cargo audit` all clean; the existing live pipeline tests still pass unchanged |
-| The dependency step is recorded, not absorbed silently | `Cargo.lock` package count before/after, the `deny.toml` allowlist expansion with a per-entry justification, and a dated addendum in `docs/dependency-inventory.md` |
+| The dependency step is recorded, not absorbed silently | `Cargo.lock` package count before/after, the `deny.toml` allowlist expansion with a per-entry justification, and a dated addendum in `docs/archive/dependency-inventory.md` |
 
 **Requirements closed or advanced:** FR-DR-1 (closed), FR-DR-2 (closed), FR-DR-4
 (closed), FR-DR-5 (closed subject to §14's measurement), FR-DR-6 (closed), FR-DR-7
@@ -350,7 +350,7 @@ Then, in order, and before writing any render code:
    **2,964,688 bytes**) for §14.
 
 `[bans].multiple-versions` stays at `"warn"`. The new tree will produce duplications;
-§14 records the count, and `docs/dependency-inventory.md`'s existing assessment posture
+§14 records the count, and `docs/archive/dependency-inventory.md`'s existing assessment posture
 applies — a duplication is a finding to assess, not automatically a defect.
 
 ### 4.2 Window and event loop
@@ -825,11 +825,11 @@ GPU tests are run manually, in the same style as the live-network note already t
   now genuinely owned by `render::ViewState`.
 - **`docs/REQUIREMENTS.md`** — update the status of every requirement listed in §1;
   keep the `[OPEN]` markers that remain open.
-- **`docs/dependency-inventory.md`** — a dated addendum recording the new tree size, the
+- **`docs/archive/dependency-inventory.md`** — a dated addendum recording the new tree size, the
   licence expansion, and the duplication count. This is the document that tracks
   dependency posture; letting the largest dependency step in the project go unrecorded
   there is exactly the drift `project-inventory.md` §7 warns about.
-- **`docs/project-inventory.md`** — extend the existing supersession banner to cover
+- **`docs/archive/project-inventory.md`** — extend the existing supersession banner to cover
   Stage 4, matching how Stages 2 and 3 were handled.
 - **`CLAUDE.md`** — status paragraph, the `render/` module map, the ADR index, the
   `--headless` flag, and the keyboard map.
@@ -955,7 +955,7 @@ on clean shutdown.
   time, each commented. Nothing copyleft beyond `MPL-2.0`. `cargo audit` and
   `cargo deny check` both clean. Duplicate-version crates: 2 → 8, all proc-macro /
   `no_std`-helper splits, assessed benign. Dated addendum in
-  `docs/dependency-inventory.md`.
+  `docs/archive/dependency-inventory.md`.
 - **`ttf-parser` / RUSTSEC-2026-0192 avoided** by adding `winit` with
   `default-features = false` and omitting `wayland-csd-adwaita` (§3.1 anticipated a
   possible audit finding; this is how it was kept out).

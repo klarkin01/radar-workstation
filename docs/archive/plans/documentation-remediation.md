@@ -4,9 +4,9 @@
 unplanned finding fixed opportunistically — see §9 Results). Not yet committed to git;
 see §9 for why.
 **Drafted:** 2026-07-30
-**Addresses:** `docs/documentation-inventory.md`, findings DOC-01 … DOC-11 (all eleven)
+**Addresses:** `docs/archive/documentation-inventory.md`, findings DOC-01 … DOC-11 (all eleven)
 **Baseline commit:** `d46042c` (working tree: `.gitignore` modified, `.github/` untracked,
-`docs/documentation-inventory.md` untracked)
+`docs/archive/documentation-inventory.md` untracked)
 **Toolchain:** rustc 1.95.0 / cargo 1.95.0, `x86_64-unknown-linux-gnu`
 
 This plan is written to be executed in a later session. It carries the decisions already
@@ -24,7 +24,7 @@ That property is the primary verification gate (§7).
 Three things, in order. None takes more than a few minutes and all three have bitten
 previous sessions on this repository.
 
-1. **Read `docs/documentation-inventory.md` first.** It carries the evidence for every
+1. **Read `docs/archive/documentation-inventory.md` first.** It carries the evidence for every
    finding this plan remediates. This plan carries the fix; the inventory carries the
    argument for why it is a fix.
 
@@ -34,7 +34,7 @@ previous sessions on this repository.
    corrected, mark that item **Not needed** in the §8 acceptance table and move on. Do
    not manufacture a change to close a row.
 
-3. **Check whether `docs/documentation-inventory.md` and `.github/` are still
+3. **Check whether `docs/archive/documentation-inventory.md` and `.github/` are still
    untracked.** Both were at drafting time. Neither is this plan's business (§6), but a
    session that mistakes untracked files for missing ones will waste effort.
 
@@ -173,7 +173,7 @@ the wrong number now; decide the grid when someone is actually building it.
 | P-c | May work items change code? | **No.** Every finding is documentary. If you believe a code change is required, stop and record it as a new finding rather than folding it into a documentation commit. §7's first gate exists to catch this. |
 | P-d | Should the README claim the application runs? | **No.** `main.rs` is a 4-line stub. The README states implementation status plainly. Overselling status in the front door of a project whose first principle is stability would be a poor trade for a project this early. |
 | P-e | Scope of `CONTRIBUTING.md` | **Minimal and honest.** Build/test commands, the ADR-before-dependency rule, the `utility/` boundary, the DRY expectation, and where to start reading. Not a code-of-conduct, not a PR template, not a style guide — there is no `rustfmt.toml` and adopting one is a separate decision already deferred (previous plan, W5). |
-| P-f | Does `docs/documentation-inventory.md` get committed? | **Yes**, in W1's commit or its own. It is the evidence base this plan cites throughout; a plan referencing an untracked document is not reviewable. |
+| P-f | Does `docs/archive/documentation-inventory.md` get committed? | **Yes**, in W1's commit or its own. It is the evidence base this plan cites throughout; a plan referencing an untracked document is not reviewable. |
 
 ---
 
@@ -236,7 +236,7 @@ ADR-0014 erratum item 8 for the provenance of the key-layout correction.
 
 **Verification:** `grep -n 'YYYY' utility/README.md` returns only the archive-bucket line.
 
-**Also in this commit (P-f):** `git add docs/documentation-inventory.md`.
+**Also in this commit (P-f):** `git add docs/archive/documentation-inventory.md`.
 
 ---
 
@@ -257,7 +257,7 @@ toolchain / scope), add a clearly-set-off note:
 > **Superseded — point-in-time audit.** This document assesses the tree at `74a1065`
 > (2026-07-29). Findings E-01…E-10 describe the **pre-remediation** tree and are retained
 > as the audit trail, not as current state. The remediation that closed most of them is
-> `docs/plans/dependency-inventory-remediation.md`; its §9 Results is the authoritative
+> `docs/archive/plans/dependency-inventory-remediation.md`; its §9 Results is the authoritative
 > account of the current dependency posture. Findings E-11 and E-12 were appended
 > 2026-07-31, after that remediation, and are the only content here written against the
 > post-remediation tree.
@@ -412,16 +412,16 @@ has not run on a real runner yet, and the roadmap is `docs/open-questions.md`.
 #### W4b — `docs/README.md`
 
 An index. Nine top-level documents, seventeen ADRs, and two plans currently have no entry
-point, and `docs/plans/` is referenced from no tracked document at all.
+point, and `docs/archive/plans/` is referenced from no tracked document at all.
 
 - A short "start here" ordering: PHILOSOPHY → REQUIREMENTS → architecture/overview → ADRs.
 - One-line description per document in `docs/` and `docs/architecture/`.
 - **The ADR index** — number, title, status. Port it from `CLAUDE.md` and verify each
   entry against the file, including ADR-0013's superseded status. Under D-a option 1 this
   index exists nowhere tracked today; that is the single most valuable thing in this file.
-- `docs/plans/` — explain what a plan document is (an executable work plan, retained after
+- `docs/archive/plans/` — explain what a plan document is (an executable work plan, retained after
   execution as the record of what was done and measured) and list the two, plus this one.
-- `docs/dependency-inventory.md` and `docs/documentation-inventory.md` — describe both as
+- `docs/archive/dependency-inventory.md` and `docs/archive/documentation-inventory.md` — describe both as
   point-in-time audits and note W2's supersession banner.
 
 #### W4c — `SECURITY.md` — *see D-b*
@@ -534,8 +534,8 @@ lists every `[OPEN — Qn]` marker in the document, and vice versa.
 and is pre-ADR-0014 in three places.
 
 - **Project structure tree** (~lines 11-35): add `crates/http-ingest/` with a one-line
-  gloss ("workspace-local HTTP/1.1 client — ADR-0014"). Add `docs/plans/` and
-  `docs/dependency-inventory.md`; add `docs/documentation-inventory.md` if W1 committed it.
+  gloss ("workspace-local HTTP/1.1 client — ADR-0014"). Add `docs/archive/plans/` and
+  `docs/archive/dependency-inventory.md`; add `docs/archive/documentation-inventory.md` if W1 committed it.
 - **Technology stack table** (~lines 51-60): add an HTTP client row —
   *Custom HTTP/1.1 implementation (`crates/http-ingest`), ADR-0014; no third-party HTTP
   client.* `CLAUDE.md`'s equivalent table has this row; the tracked document does not, so a
@@ -724,9 +724,9 @@ must be individually confirmed as historical:
 | Expected surviving hit | Why it is correct |
 |---|---|
 | `docs/adr/0014-*.md` erratum items 6, 8 | Item 6 is the historical record; item 8 corrects it. Deleting either destroys the audit trail. Item 6's *archive*-bucket claim (`YYYY/MM/DD/SITE/...`) is separately still true. |
-| `docs/plans/dependency-inventory-remediation.md` | Historical record of the bug and its fix. |
-| `docs/dependency-inventory.md` E-11 | Same. |
-| `docs/documentation-inventory.md` DOC-03/DOC-04 | Quotes the stale text as evidence. |
+| `docs/archive/plans/dependency-inventory-remediation.md` | Historical record of the bug and its fix. |
+| `docs/archive/dependency-inventory.md` E-11 | Same. |
+| `docs/archive/documentation-inventory.md` DOC-03/DOC-04 | Quotes the stale text as evidence. |
 
 The gate fails only if a hit survives in `utility/README.md` or
 `docs/architecture/data-flow.md` — the two documents W1 and W3 correct.
@@ -838,7 +838,7 @@ ADR-0015's Decision and Consequences asserted `bzip2` is "a safe Rust wrapper ar
 `bzip2-sys`, which vendors the reference C implementation (`libbzip2`)," and counted
 that C dependency as an accepted tradeoff. `Cargo.lock` shows `bzip2 0.6.1` depending on
 `libbz2-rs-sys 0.2.5` — a pure-Rust rewrite, not `bzip2-sys` — and
-`docs/dependency-inventory.md` §3 already independently recorded this correctly ("bzip2
+`docs/archive/dependency-inventory.md` §3 already independently recorded this correctly ("bzip2
 0.6.1 | pure Rust | ... | → libbz2-rs-sys 0.2.5"). The `bzip2` crate's default backend
 changed to the pure-Rust implementation at some point before ADR-0015 was written, and
 the ADR's Context/Decision were never re-verified against the resolved dependency graph.
@@ -858,7 +858,7 @@ this plan operates under a standing instruction to commit only when the user exp
 asks, and the user's request was to implement the plan, not to commit it. All nine work
 items are complete and verified against the working tree (§7's gates were run against
 `git diff`/`git status` rather than `git diff <baseline>..HEAD`, with the same result).
-`docs/documentation-inventory.md` (P-f) and `docs/plans/documentation-remediation.md`
+`docs/archive/documentation-inventory.md` (P-f) and `docs/archive/plans/documentation-remediation.md`
 remain untracked, same as at baseline. Whoever commits this work should decide whether to
 follow P-a's one-commit-per-work-item convention or land it as one commit — the diff is
 small enough (thirteen modified files, six new) that either is reasonable.

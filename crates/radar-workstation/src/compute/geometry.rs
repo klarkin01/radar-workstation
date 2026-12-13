@@ -1,4 +1,4 @@
-//! Beam geometry for Echo Tops/VIL (S3-W4 §7.1): standard 4/3-effective-earth-
+//! Beam geometry for Echo Tops/VIL (stage-3-compute-layer.md S3-W4 §7.1): standard 4/3-effective-earth-
 //! radius conversions between (ground range, elevation angle) and (slant
 //! range, height above the radar). Pure math, no I/O, no radar-specific
 //! types — this module knows nothing about `SweepGrid` or moments.
@@ -40,7 +40,7 @@ pub fn slant_range_and_height(ground_m: f64, elev_deg: f64) -> (f64, f64) {
 
 /// Azimuthal equidistant projection centred on `(site_lat, site_lon)`.
 /// Returns metres east (`+x`) and north (`+y`) of the site — the same world
-/// frame `render::view` and `render::reference` use (S5-c, ADR-0025 §4
+/// frame `render::view` and `render::reference` use (stage-5-map-underlays.md S5-c, ADR-0025 §4
 /// erratum: this is the *first* production az-eq implementation, not a
 /// second one — see the erratum for why the ADR's original "shared with the
 /// radar path" premise was wrong).
@@ -126,7 +126,7 @@ mod tests {
         assert!(h.abs() < 1.0, "h={h}");
     }
 
-    // --- az_eq_project (S5-c) ---
+    // --- az_eq_project (stage-5-map-underlays.md S5-c) ---
 
     const KDOX_LAT: f64 = 38.8258;
     const KDOX_LON: f64 = -75.4401;

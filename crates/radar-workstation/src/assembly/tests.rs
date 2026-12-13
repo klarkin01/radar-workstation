@@ -274,7 +274,7 @@ fn reset_returns_to_idle_and_drops_in_flight_state() {
     assert!(a.on_tick(t0() + Duration::from_secs(10_000)).is_empty());
 }
 
-// --- cut_angle (ADR-0031 D-2) ---
+// --- cut_angle (ADR-0031 §2) ---
 
 fn vcp_with_cuts(angles: &[f32]) -> VcpDefinition {
     VcpDefinition {

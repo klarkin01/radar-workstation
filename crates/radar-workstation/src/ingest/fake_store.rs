@@ -1,5 +1,5 @@
 //! An in-memory chunk bucket for the offline driver tests
-//! (`design/tokio-removal-plan.md` M-6/M-7). It answers `list_prefix` with
+//! (ADR-0036 §10). It answers `list_prefix` with
 //! the XML `s3_poll::parse_list_xml` reads, honouring `prefix`,
 //! `start_after`, `delimiter = "/"` and a page size, and `get_object` with
 //! the stored bytes. Failures can be injected, every request is recorded,

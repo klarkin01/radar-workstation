@@ -73,7 +73,7 @@ pub fn parse_rrad(body: &[u8], ptr: u32) -> Option<RradConstants> {
     let nyquist_velocity_mps = nyquist_raw as f32 / 100.0;
 
     // v2 detection: block_size >= 32 means radial_flags + spare2 are present
-    // between spare and calib_const_h. We don't use calib constants in Phase 2,
+    // between spare and calib_const_h. Nothing uses the calibration constants,
     // so we don't need to parse further.
     let _ = block_size;
 

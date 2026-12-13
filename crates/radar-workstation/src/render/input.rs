@@ -1,4 +1,4 @@
-//! winit key/pointer events → intent (S4-W4 §7.2). The key map is a pure
+//! winit key/pointer events → intent (stage-4-first-pixels.md S4-W4 §7.2). The key map is a pure
 //! function over `winit::keyboard::KeyCode` so it is unit-testable without a
 //! window or an event loop. `render::mod` translates each [`Action`] into a
 //! `view`/selection change and a redraw request.
@@ -6,7 +6,7 @@
 //! Bindings follow GR2Analyst where it has a convention: `PageUp`/`PageDown`
 //! for tilt, arrows for pan. Do not swap them.
 //!
-//! **Timeline keys are ours, not GR2Analyst's** (ADR-0031, Part C plan D-6).
+//! **Timeline keys are ours, not GR2Analyst's** (ADR-0031, stage-6a-part-c-timeline.md D-6).
 //! No GR2Analyst timeline keyboard convention is recorded in this
 //! repository — its loop controls are toolbar buttons — so `Space`, `[`
 //! `]`, `End`, `,` `.` were chosen for not colliding with the map keys and
@@ -17,7 +17,7 @@ use winit::keyboard::KeyCode;
 
 use radar_workstation::compute::DisplayProduct;
 
-/// One viewport-relative pan step per key press (§7.2: "one-eighth viewport
+/// One viewport-relative pan step per key press (stage-4-first-pixels.md §7.2: "one-eighth viewport
 /// per press").
 pub const PAN_STEP_FRACTION: f32 = 0.125;
 /// Zoom-in / zoom-out multipliers applied to `m_per_px` per key press or
@@ -28,7 +28,7 @@ pub const ZOOM_OUT_FACTOR: f64 = 1.25;
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Action {
     SelectProduct(DisplayProduct),
-    /// Next / previous elevation among those present, in angle order (§3.8:
+    /// Next / previous elevation among those present, in angle order (stage-4-first-pixels.md §3.8:
     /// the selection is never silently rewritten — if the target tilt is
     /// absent the status bar says so).
     ElevationUp,
@@ -40,13 +40,13 @@ pub enum Action {
     ZoomOut,
     ResetView,
     ToggleReference,
-    /// Layer 6 (primary roads), FR-DR-3 as amended by ADR-0032 (S5-f).
+    /// Layer 6 (primary roads), FR-DR-3 as amended by ADR-0032 (stage-5-map-underlays.md S5-f).
     ToggleHighways,
-    /// Layer 7 (surface observations) display, design/surface-obs.md D-12.
+    /// Layer 7 (surface observations) display, ADR-0035 §2.
     ToggleObs,
     ToggleHelp,
     Quit,
-    // --- timeline (ADR-0031, D-6) ---
+    // --- timeline (ADR-0031, stage-6a-part-c-timeline.md D-6) ---
     /// Play / pause the loop.
     PlayPause,
     /// One frame back / forward; stops playback; forward past newest → Live.

@@ -1,4 +1,4 @@
-//! Live end-to-end test through the full wiring (S2-W2 §4.5): `main.rs`'s
+//! Live end-to-end test through the full wiring (stage-2-make-the-application-exist.md S2-W2 §4.5): `main.rs`'s
 //! actual production path — `Pipeline::spawn` — against a real site,
 //! asserting `AppState` becomes non-empty within a generous deadline and
 //! printing the wall-clock time to first visible sweep. `#[ignore]`d —
@@ -68,7 +68,7 @@ fn pipeline_spawn_produces_a_visible_sweep_within_the_deadline() {
     );
 }
 
-/// S3-W5 §8.2: the same live pipeline, now asserting the *compute* stage's
+/// stage-3-compute-layer.md S3-W5 §8.2: the same live pipeline, now asserting the *compute* stage's
 /// contract — a gridded reflectivity product, not just a sweep — and that
 /// gridding never starves the poller (`IngestStatus::state` must stay
 /// `Polling`, never `Stalled`/`Retrying`, across the whole run). Wall-clock

@@ -3,7 +3,7 @@ use nexrad_decoder::{parse_radial_stream, ProductKind, Radial, RadialStatus};
 // Fixtures extracted directly from a real archive-bucket volume file,
 // KTLH20100601_000029_V03.gz (unidata-nexrad-level2, 2010-06-01, VCP 121) —
 // the non-dual-pol era half of FR-ND-8's fixture breadth (S1-W4d in
-// docs/plans/stage-0-1-close-the-acquisition-path.md).
+// docs/archive/plans/stage-0-1-close-the-acquisition-path.md).
 //
 // Unlike the chunk-stream fixtures elsewhere in this suite, archive volume
 // files of this era are NOT internally BZ2-block-wrapped — the message
@@ -13,7 +13,7 @@ use nexrad_decoder::{parse_radial_stream, ProductKind, Radial, RadialStatus};
 // reusing `gen_fixtures.py`'s `iter_msg31` walker directly against the raw
 // (gunzipped) file bytes — no BZ2 decompression step needed, unlike every
 // other fixture in this crate. This is exactly the "different envelope"
-// the plan calls out as a utility job, not production code; nothing in
+// stage-0-1-close-the-acquisition-path.md calls out as a utility job, not production code; nothing in
 // `crates/radar-workstation` or `crates/nexrad-decoder` needs to parse this
 // envelope, since the message stream itself (CTM header + message header +
 // body) is identical to what the chunk-stream decoder already consumes.

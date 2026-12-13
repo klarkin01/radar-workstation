@@ -1,11 +1,11 @@
-//! egui chrome (S4-W6 §9): status bar, timeline scrubber (Stage 6a Part C),
+//! egui chrome (stage-4-first-pixels.md S4-W6 §9): status bar, timeline scrubber (Stage 6a Part C),
 //! colour-scale legend, cursor readout, loading indicator, and a key-help
 //! overlay. Drawn last, on top of the wgpu output, every frame
 //! (rendering.md). Quiet: dark, no shadows, one accent colour for alerts and
 //! one for the timeline — the Instrument Principle applied to the UI itself.
 //!
 //! Everything that depends on *which* data is on screen reads the frame's
-//! one [`Resolved`] (ADR-0031 D-4), so the radar draw, the status bar, the
+//! one [`Resolved`] (ADR-0031 §4), so the radar draw, the status bar, the
 //! legend and the cursor readout can never disagree about it.
 
 use std::time::Instant;
@@ -35,7 +35,7 @@ use super::view::{self, ViewState};
 /// active error). Everything else is greyscale.
 const ACCENT: egui::Color32 = egui::Color32::from_rgb(255, 176, 64);
 
-/// The timeline's own colour (ADR-0031 D-9): the NOT-LIVE badge, the
+/// The timeline's own colour (ADR-0031 §6): the NOT-LIVE badge, the
 /// scrubber's position marker and timeline notices. Deliberately unlike
 /// [`ACCENT`] — being in the past on purpose is not an alert.
 const TIMELINE: egui::Color32 = egui::Color32::from_rgb(96, 200, 255);
@@ -45,7 +45,7 @@ pub struct ChromeInput<'a> {
     pub snapshot: &'a StateSnapshot,
     pub view: &'a ViewState,
     /// This frame's timeline resolution. `resolved.grid == None` renders
-    /// "no data" (§3.8, D-4) — the selection is *not* rewritten.
+    /// "no data" (stage-4-first-pixels.md §3.8, ADR-0031 §4) — the selection is *not* rewritten.
     pub resolved: &'a Resolved,
     pub palette: Option<&'a Palette>,
     /// Cursor position in world metres, when the pointer is over the map.
@@ -60,29 +60,29 @@ pub struct ChromeInput<'a> {
     /// Physical viewport size, for placing range-ring labels in screen space.
     pub viewport: (f32, f32),
     /// This frame's declutter-selected city/site labels and station plots
-    /// (§9.3, design/surface-obs.md D-10), already in screen space —
+    /// (stage-5-map-underlays.md §9.3; ADR-0035 §7), already in screen space —
     /// computed once per `redraw` by `render::labels::select`, not here.
     /// A `LabelKey::Station(i)` indexes `plots`.
     pub placed_labels: &'a [PlacedLabel],
     /// The reports current at the displayed time, for this frame's station
-    /// plots (D-8), in station priority order.
+    /// plots (ADR-0035 §6), in station priority order.
     pub plots: &'a [CurrentPlot],
-    /// `obs.enabled` (D-3): whether the obs task runs at all.
+    /// `obs.enabled` (ADR-0035 §2): whether the obs task runs at all.
     pub obs_enabled: bool,
     pub temperature_unit: TemperatureUnit,
-    /// Show D-3's one-line hint: `O` was pressed while `obs.enabled` is off.
+    /// Show ADR-0035 §2's one-line hint: `O` was pressed while `obs.enabled` is off.
     pub obs_hint: bool,
 }
 
 /// What the operator did to the chrome this frame — the render loop applies
-/// it to `ViewState` after the frame (operator input, D-12).
+/// it to `ViewState` after the frame (operator input, stage-6a-part-c-timeline.md D-12).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ChromeOutput {
-    /// A scrubber click or drag landed on this frame (D-4: pin it).
+    /// A scrubber click or drag landed on this frame (ADR-0031 §4: pin it).
     pub scrub_to: Option<VolumeId>,
 }
 
-/// What the grid holds under the cursor (§9.3). The two sentinels ADR-0020
+/// What the grid holds under the cursor (stage-4-first-pixels.md §9.3). The two sentinels ADR-0020
 /// preserved through gridding exist so this readout can tell them apart.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CursorSample {
@@ -144,13 +144,13 @@ fn format_age(secs: i64) -> String {
 }
 
 /// Past two nominal VCP cycles the display is no longer current in any
-/// operationally useful sense (plan §2.6).
+/// operationally useful sense (stage-6a-part-a-stale-data.md §2.6).
 fn age_is_alarming(secs: i64, vcp_number: u16) -> bool {
     let limit = 2 * vcp::nominal_volume_duration(vcp_number).as_secs() as i64;
     secs > limit
 }
 
-/// The age readout (D-9): always the **live feed** (`resolved.live_scan`),
+/// The age readout (ADR-0031 §6): always the **live feed** (`resolved.live_scan`),
 /// with the two-VCP-cycle alert, labelled `live age` when the display is
 /// not live. Being in the past on purpose never fires the alert.
 fn age_label(r: &Resolved, now_unix: i64) -> Option<(String, bool)> {
@@ -170,7 +170,7 @@ fn hhmm(volume: VolumeId) -> String {
     format!("{h:02}:{m:02}Z")
 }
 
-/// The mode badge (FR-TL-6, D-9): `LIVE`, or `PAUSED` / `LOOP` with the
+/// The mode badge (FR-TL-6, ADR-0031 §6): `LIVE`, or `PAUSED` / `LOOP` with the
 /// displayed volume's full UTC time and how far it is behind live.
 fn badge_text(r: &Resolved) -> String {
     let label = match r.kind {
@@ -213,7 +213,7 @@ fn tilt_label(product: DisplayProduct, r: &Resolved) -> String {
     }
 }
 
-/// "No VEL at 0.5° in the 21:04Z volume" (D-4): the selection is absent at
+/// "No VEL at 0.5° in the 21:04Z volume" (ADR-0031 §4): the selection is absent at
 /// this position. `None` when there is a grid, or no data at all yet.
 fn absence_message(product: DisplayProduct, r: &Resolved) -> Option<String> {
     if r.grid.is_some() || r.positions.is_empty() {
@@ -226,7 +226,8 @@ fn absence_message(product: DisplayProduct, r: &Resolved) -> Option<String> {
     })
 }
 
-/// D-7 / D-8 notices, in the timeline colour.
+/// The timeline notices (ADR-0031 §4; stage-6a-part-c-timeline.md D-7), in the
+/// timeline colour.
 fn timeline_notices(input: &ChromeInput) -> Vec<String> {
     let r = input.resolved;
     let mut out = Vec::new();
@@ -262,18 +263,18 @@ fn backfill_label(status: &IngestStatus) -> Option<String> {
     }
 }
 
-/// The cursor readout reaches a station plot within this many pixels (D-11).
+/// The cursor readout reaches a station plot within this many pixels (ADR-0035 §7).
 pub const OBS_READOUT_PX: f32 = 12.0;
 /// The raw METAR in the readout: wrapped at this many characters, at most
-/// this many lines (D-11).
+/// this many lines (ADR-0035 §7).
 const RAW_LINE_CHARS: usize = 52;
 const RAW_MAX_LINES: usize = 4;
 /// A healthy obs layer shows nothing in the status bar; after this many
-/// failed polls in a row it is stale and says so (D-12).
+/// failed polls in a row it is stale and says so (ADR-0035 §2).
 pub const OBS_STALE_AFTER_FAILURES: u32 = 3;
 pub const OBS_DISABLED_HINT: &str = "surface obs off \u{2014} set obs.enabled = true (see QUICK-START)";
 
-/// D-12's one status-bar item: nothing while healthy (Instrument
+/// ADR-0035 §2's one status-bar item: nothing while healthy (Instrument
 /// Principle); `OBS: <error> — newest report N old` once stale.
 pub fn obs_status_label(obs: &ObsState, now_unix: i64) -> Option<String> {
     if !obs.enabled || obs.consecutive_failures < OBS_STALE_AFTER_FAILURES {
@@ -286,7 +287,7 @@ pub fn obs_status_label(obs: &ObsState, now_unix: i64) -> Option<String> {
     })
 }
 
-/// D-11: the readout lines for one station — id, name and report age, then
+/// ADR-0035 §7: the readout lines for one station — id, name and report age, then
 /// the raw report wrapped at word boundaries, cut with `…` past
 /// [`RAW_MAX_LINES`].
 pub fn obs_readout_lines(id: &str, name: &str, raw: &str, age_secs: i64) -> Vec<String> {
@@ -326,7 +327,7 @@ pub fn draw(ui: &mut egui::Ui, input: &ChromeInput) -> ChromeOutput {
     if input.view.show_reference {
         ring_labels(&ctx, input);
     }
-    // City/site labels (layer 9, §9.3): no toggle, unlike range rings — a
+    // City/site labels (layer 9, stage-5-map-underlays.md §9.3): no toggle, unlike range rings — a
     // site marker has no way to be read without its identifier, and FR-DR-3
     // only marks layer 6 (highways) toggleable.
     city_labels(&ctx, input);
@@ -342,7 +343,7 @@ pub fn draw(ui: &mut egui::Ui, input: &ChromeInput) -> ChromeOutput {
 }
 
 /// The timeline row (8.1/8.2): one tick per retained frame, hollow where the
-/// frame lacks the selection (D-4), the loop window shaded, the frame on
+/// frame lacks the selection (ADR-0031 §4), the loop window shaded, the frame on
 /// screen ringed. Shown only once two frames are retained — with
 /// `history.budget_mb = 0` there is never a row. A click pins the frame
 /// under the pointer and a drag scrubs; the panel is an egui area, so egui
@@ -396,7 +397,7 @@ fn scrubber(root: &mut egui::Ui, r: &Resolved) -> Option<VolumeId> {
 
 /// Range-ring labels ("50", "100", …, "230 km"), drawn by egui at screen
 /// positions from `view::world_to_screen` so text never touches the wgpu
-/// side (§8).
+/// side (stage-4-first-pixels.md §8).
 fn ring_labels(ctx: &egui::Context, input: &ChromeInput) {
     let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Background, egui::Id::new("ring_labels")));
     let color = egui::Color32::from_rgba_unmultiplied(180, 190, 205, 150);
@@ -415,8 +416,8 @@ fn ring_labels(ctx: &egui::Context, input: &ChromeInput) {
     }
 }
 
-/// Station plots (layer 7, design/surface-obs.md D-9), then city names and
-/// radar site identifiers (layers 8–9, §9.3), all already placed in screen
+/// Station plots (layer 7, ADR-0035 §7), then city names and
+/// radar site identifiers (layers 8–9, stage-5-map-underlays.md §9.3), all already placed in screen
 /// space by `render::labels::select`. One painter, plots first, so a label
 /// always draws over a plot. Two `painter.text` calls per label — a
 /// near-black copy offset by `(1, 1)` under the light text — so a name
@@ -448,7 +449,7 @@ fn city_labels(ctx: &egui::Context, input: &ChromeInput) {
     }
 }
 
-/// The plot under the cursor (D-11): the nearest placed plot within
+/// The plot under the cursor (ADR-0035 §7): the nearest placed plot within
 /// [`OBS_READOUT_PX`].
 fn plot_under_cursor<'a>(input: &'a ChromeInput, cursor: (f32, f32)) -> Option<&'a CurrentPlot> {
     let placed: Vec<(u32, (f32, f32))> = input
@@ -482,7 +483,7 @@ fn status_bar(root: &mut egui::Ui, input: &ChromeInput) {
             ui.separator();
 
             // Scan time: the *displayed* volume. Age: the *live feed*, with
-            // the stale alert depending on nothing else (D-9, FR-TL-7).
+            // the stale alert depending on nothing else (ADR-0031 §6, FR-TL-7).
             match r.scan {
                 Some(scan) => {
                     ui.label(format_utc(utc_from_nexrad(scan.volume.julian_date, scan.volume.scan_time_ms)));
@@ -581,7 +582,7 @@ fn legend(root: &mut egui::Ui, palette: &Palette, grid: Option<&SweepGrid>, prod
             v += step;
         }
 
-        // Velocity: state the fold limit Q9 promised (§9.2).
+        // Velocity: state the fold limit Q9 promised (stage-4-first-pixels.md §9.2).
         if product == DisplayProduct::Velocity {
             ui.add_space(6.0);
             if let Some(nyq) = grid.and_then(|g| g.nyquist_velocity_mps) {
@@ -664,7 +665,7 @@ fn loading_indicator(ctx: &egui::Context, input: &ChromeInput) {
         });
 }
 
-/// F1's obs block (D-12): source, health, station counts, decode summary,
+/// F1's obs block (ADR-0035 §2): source, health, station counts, decode summary,
 /// and what the operator's station file did.
 pub fn obs_help_lines(obs: &ObsState, obs_enabled: bool, now: Instant) -> Vec<String> {
     if !obs_enabled {
@@ -819,7 +820,7 @@ mod tests {
 
     #[test]
     fn data_age_is_measured_from_the_displayed_scan_not_the_last_poll() {
-        // Parent §1.4: a volume scanned 2026-09-03T03:08Z, read
+        // stage-6a-time-handling.md §1.4: a volume scanned 2026-09-03T03:08Z, read
         // 2026-09-04T00:55Z. The poll readout would still say ~3 s; the honest
         // number is ~21 h, and it alarms.
         let now_unix = 20_700 * 86_400 + (55 * 60); // 2026-09-04T00:55:00Z
@@ -861,7 +862,7 @@ mod tests {
         assert_eq!(format_age(-5), "0s");
     }
 
-    // --- timeline chrome (Stage 6a Part C, plan §8.5) ---
+    // --- timeline chrome (stage-6a-part-c-timeline.md step 8.5) ---
 
     /// A volume `minutes_ago` before `now_unix`, on julian day 20_700.
     fn volume_ago(now_unix: i64, minutes_ago: i64) -> VolumeId {
@@ -905,7 +906,7 @@ mod tests {
         assert_eq!(text, "age 2m 00s");
     }
 
-    // --- surface observations (design/surface-obs.md D-11, D-12) ---
+    // --- surface observations (ADR-0035 §2, §7) ---
 
     fn obs_with(failures: u32, newest_min_ago: Option<i64>) -> ObsState {
         use radar_workstation::obs::metar::decode;

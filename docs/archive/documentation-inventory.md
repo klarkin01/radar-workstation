@@ -7,8 +7,8 @@
 against the code actually present in `crates/` and `utility/`
 **Changes made:** none. This document is the only file added.
 
-Finding IDs use the `DOC-` namespace. `E-` IDs refer to `docs/dependency-inventory.md`;
-`W-` IDs to `docs/plans/dependency-inventory-remediation.md`.
+Finding IDs use the `DOC-` namespace. `E-` IDs refer to `docs/archive/dependency-inventory.md`;
+`W-` IDs to `docs/archive/plans/dependency-inventory-remediation.md`.
 
 ---
 
@@ -69,7 +69,7 @@ Recorded so the findings below are read in proportion.
   passages to match shipped code and left the erratum intact as a change log. Erratum
   item 8 goes further and corrects an earlier erratum item on new evidence. This is the
   behavior DOC-02 and DOC-07 are asking for elsewhere.
-- **`docs/plans/dependency-inventory-remediation.md` is the best document in the tree.**
+- **`docs/archive/plans/dependency-inventory-remediation.md` is the best document in the tree.**
   Per-item acceptance status, measured before/after metrics, an honest footnote about
   figures that did not reproduce, and two unplanned findings (E-11, E-12) written up in
   full with the reasoning that produced them. Its §9 Results is the authoritative account
@@ -118,7 +118,7 @@ What is missing, in priority order:
    license. The status paragraph matters most: without it a reader sees a 4-line `main.rs`
    and cannot tell whether the project is abandoned or early.
 2. **`docs/README.md`** — an index. Nine top-level documents, seventeen ADRs, and two
-   plans currently have no entry point, and `docs/plans/` is referenced from no tracked
+   plans currently have no entry point, and `docs/archive/plans/` is referenced from no tracked
    document at all.
 3. **`SECURITY.md`** — for a project explicitly courting government and defense review,
    a vulnerability disclosure path is table stakes. The supply-chain posture (`deny.toml`,
@@ -165,7 +165,7 @@ actively reinforce the misreading by making the document look live.
 Two clean resolutions, either acceptable:
 
 - **Freeze it.** Add a banner: *"Point-in-time audit of `74a1065`. Superseded by
-  `docs/plans/dependency-inventory-remediation.md` §9 Results (2026-07-31). E-01…E-10
+  `docs/archive/plans/dependency-inventory-remediation.md` §9 Results (2026-07-31). E-01…E-10
   reflect the pre-remediation tree."* Mark E-02/E-03/E-04/E-05/E-06 **Resolved** inline
   with a pointer to the work item, leave the analysis intact as the audit trail, and move
   E-11/E-12 into the remediation plan where they chronologically belong.
@@ -433,7 +433,7 @@ Assessed and deliberately excluded, so the absence is a judgment rather than an 
 - **`utility/radar-viz/README.md` is three bare command lines with no trailing newline.**
   Genuinely trivial, and `utility/README.md` explicitly disclaims polish for dev tools
   (*"no stability guarantee… written for a single session's purpose"*). Left alone.
-- **`docs/plans/0014-http-ingest-implementation.md` describes a completed effort.** Plans
+- **`docs/archive/plans/0014-http-ingest-implementation.md` describes a completed effort.** Plans
   are historical by nature and this one is superseded by the shipped code plus ADR-0014's
   errata. Unlike DOC-02, it does not present itself as a current assessment.
 - **NFR-SEC-4 (byte-identical reproducible builds) is unverified.** Real, but a

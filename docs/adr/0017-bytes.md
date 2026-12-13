@@ -29,6 +29,9 @@ and the next response's leftover bytes) is also zero-copy.
   `tokio` and (formerly) `reqwest`; this ADR adds no new transitive dependency weight.
   It remains part of the graph after ADR-0014's `reqwest` removal because `http-ingest`
   depends on it directly (see ADR-0014 §3.1).
+  <!-- corrected 2026-12-13: tokio left the graph (ADR-0036); `bytes` stays as a direct
+  dependency of `http-ingest` and `radar-workstation`. -->
+
 - Buffers are immutable once received from the network. Any component that needs to
   mutate chunk data (none currently do) would need to copy out of the `Bytes` explicitly
   — this is the standard, intentional tradeoff of the type.

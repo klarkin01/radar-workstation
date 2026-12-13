@@ -3,7 +3,7 @@ use nexrad_decoder::{parse_radial_stream, Radial, RadialStatus};
 // Fixtures extracted from a real KTLH (Tallahassee, FL) VCP 212 volume
 // (2026-07-31, volume 998), by
 // `utility/nexrad-inspect/gen_fixtures.py --by-elevation`. See S1-W4d in
-// docs/plans/stage-0-1-close-the-acquisition-path.md and the corrected
+// docs/archive/plans/stage-0-1-close-the-acquisition-path.md and the corrected
 // radial status table in docs/architecture/nexrad-binary-format.md §6.1.
 //
 // This VCP settles two questions FR-ND-8 fixture breadth needed answered:
@@ -26,7 +26,7 @@ use nexrad_decoder::{parse_radial_stream, Radial, RadialStatus};
 // 1`) measured 0.5° (720 radials per sweep), i.e. super-resolution. This is
 // the *reverse* of what `nexrad-binary-format.md` §6.1 previously stated for
 // this field's code meaning; that table has been corrected in the same pass
-// (S1-W4d).
+// (stage-0-1-close-the-acquisition-path.md S1-W4d).
 
 macro_rules! fixture {
     ($name:expr) => {

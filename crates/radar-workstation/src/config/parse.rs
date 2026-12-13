@@ -1,5 +1,5 @@
 //! Low-level line-oriented parser for the `key = value` config format
-//! (S2-f, ADR-0019). Untrusted input on a must-not-crash path (FR-CP-3) —
+//! (stage-2-make-the-application-exist.md S2-f, ADR-0019). Untrusted input on a must-not-crash path (FR-CP-3) —
 //! same posture as `http-ingest`'s response parser and `nexrad-decoder`'s
 //! block parser: owned by this project, not a dependency, and fuzzed (see
 //! `tests/config_hardening.rs`).

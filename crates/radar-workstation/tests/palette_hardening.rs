@@ -1,4 +1,4 @@
-//! Palette-parser hardening (S3-W3, ADR-0021): a committed corpus plus
+//! Palette-parser hardening (stage-3-compute-layer.md S3-W3, ADR-0021): a committed corpus plus
 //! seeded-mutator fuzzing gated on plain `cargo test` — the same pattern
 //! `nexrad-decoder`'s `decoder_hardening.rs`, `http-ingest`'s
 //! `fuzz/corpus/parse_response/`, and `config_hardening.rs` already

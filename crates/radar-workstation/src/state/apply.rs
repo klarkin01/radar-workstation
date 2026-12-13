@@ -1,4 +1,4 @@
-//! The applier: a pure function, in the `VolumeAssembler` pattern (S2-W1
+//! The applier: a pure function, in the `VolumeAssembler` pattern (stage-2-make-the-application-exist.md S2-W1
 //! §3.3). No `async`, no I/O, no clock access beyond the `now` parameter —
 //! the same reasoning as `VolumeAssembler` applies for the same reason, and
 //! it is what makes retention behavior across a volume boundary an ordinary

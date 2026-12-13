@@ -58,7 +58,7 @@ pub struct ColdStart {
 /// supervised restart builds. The first poller to finish a cold start
 /// publishes; any later one (after a restart) finds the slot already full and
 /// does nothing, so a panic in the ingest pipeline never starts a second
-/// backfill (DEC-10).
+/// backfill (ADR-0036 §6).
 pub struct AnchorSlot(rt::Publisher<Option<ColdStart>>);
 
 impl AnchorSlot {
@@ -162,7 +162,7 @@ pub struct FetchPlan<'a> {
 
 /// Fetches `plan.targets` one volume at a time, newest first, and sends each
 /// volume's chunks to `tx` in key order, each as soon as it is fetched
-/// (`design/first-render-latency-plan.md` DEC-2). Newest first means a
+/// (ADR-0033 §9.2). Newest first means a
 /// backfill that stops early has still filled the most recent part of the
 /// loop.
 ///
@@ -173,7 +173,7 @@ pub struct FetchPlan<'a> {
 /// the room answer trails by everything still buffered in the chain —
 /// measured at about two volumes — and backfill grids volumes the next
 /// `trim` evicts. The next volume's chunks are fetched while the previous
-/// one settles, and held until it is admitted (DEC-4): the fetcher checks
+/// one settles, and held until it is admitted (ADR-0033 §9.4): the fetcher checks
 /// without blocking after each chunk, and blocks (up to
 /// `plan.settle_timeout`) only once the whole volume is in hand. A volume
 /// that is never admitted (ring full) drops what it held. The first volume
@@ -182,11 +182,11 @@ pub struct FetchPlan<'a> {
 /// A failed request retries that request alone, so a volume is never fed
 /// twice. A chunk that fails every attempt stops backfill with `Failed`, and
 /// whatever of its volume was already sent stays in history as an incomplete
-/// frame (DEC-5).
+/// frame (ADR-0033 §9.5).
 ///
 /// Returns why it stopped. Drops `tx` on return, which drains and ends the
 /// backfill chain behind it. A request in flight at shutdown is ended by the
-/// client's abort handle; its error is not a fetch failure (DEC-13).
+/// client's abort handle; its error is not a fetch failure (ADR-0036 §5).
 pub(crate) fn fetch<S: ChunkStore>(
     store: &mut S,
     plan: FetchPlan<'_>,
@@ -324,7 +324,7 @@ mod tests {
         slot.publish(ColdStart { folders: Vec::new(), anchor: VolumeSeq::MIN });
     }
 
-    // --- offline driver tests (design/tokio-removal-plan.md M-7) ---
+    // --- offline driver tests (ADR-0036 §10) ---
 
     use std::time::Instant;
 
@@ -534,7 +534,7 @@ mod tests {
         assert!(bucket.gets().iter().all(|k| !keys[2].contains(k)), "volume 12 was fetched again");
         assert_eq!(status.backfill, BackfillStatus::Backfilling { done: 3, of: 3 });
     }
-    // --- per-chunk hand-off (design/first-render-latency-plan.md Phase 3) ---
+    // --- per-chunk hand-off (ADR-0033 §9.2, §9.4, §9.5) ---
 
     #[test]
     fn the_first_volume_streams_before_its_last_key_is_fetched() {

@@ -1,4 +1,4 @@
-//! Reference geometry (S4-W5 §8): range rings, azimuth spokes, and a site
+//! Reference geometry (stage-4-first-pixels.md S4-W5 §8): range rings, azimuth spokes, and a site
 //! marker, drawn as a `LineList` in world (metre) coordinates through the
 //! same kind of view uniform the radar pass uses. Built once at startup;
 //! pan and zoom are the uniform. Instrument Principle — this exists to let
@@ -15,7 +15,7 @@ const SPOKE_STEP_DEG: f32 = 30.0;
 const SPOKE_INNER_KM: f32 = 50.0;
 /// World km for a site-marker cross's arm. `pub(super)` so `render::overlay`
 /// draws non-active site markers as the same symbol at a different emphasis
-/// (§8) without a second copy of the constant (DRY).
+/// (stage-4-first-pixels.md §8) without a second copy of the constant (DRY).
 pub(super) const MARKER_ARM_KM: f32 = 4.0;
 const RING_SEGMENTS: usize = 240;
 
@@ -48,7 +48,7 @@ fn ring_radii_km() -> Vec<(f32, bool)> {
     rings
 }
 
-/// `(world_position, label)` for each ring, for egui to draw (§8: text stays
+/// `(world_position, label)` for each ring, for egui to draw (stage-4-first-pixels.md §8: text stays
 /// out of the wgpu side). Placed on the 45° bearing so they never sit on a
 /// spoke.
 pub fn ring_labels() -> Vec<([f32; 2], String)> {

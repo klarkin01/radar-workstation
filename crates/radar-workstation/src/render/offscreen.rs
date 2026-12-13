@@ -1,4 +1,4 @@
-//! Offscreen visual verification for the map vector pass (§12.2, §12.3) and
+//! Offscreen visual verification for the map vector pass (stage-5-map-underlays.md §12.2, §12.3) and
 //! for those lines composited over radar data (ADR-0032).
 //! `#[ignore]`d — this environment (and CI) has no presentable display, but
 //! *offscreen* rendering with read-back works, the same path Stage 4 used
@@ -6,9 +6,9 @@
 //!
 //!   cargo test -p radar-workstation --bins offscreen -- --ignored --nocapture
 //!
-//! §12.3's three renders write binary PPM (`P6`) files to `target/` — PPM
+//! stage-5-map-underlays.md §12.3's three renders write binary PPM (`P6`) files to `target/` — PPM
 //! because `render/` is binary-side and cannot reach `radar-viz`'s PNG
-//! encoder (ADR-0022/S4-f), and a PPM writer is ten lines with no
+//! encoder (ADR-0022/stage-4-first-pixels.md S4-f), and a PPM writer is ten lines with no
 //! dependency.
 
 #![cfg(test)]
@@ -198,7 +198,7 @@ fn render_pass1_scene(
     read_texture(device, queue, encoder, &target, size)
 }
 
-// --- §12.2: GPU-gated unit tests for the overlay pass itself ---
+// --- stage-5-map-underlays.md §12.2: GPU-gated unit tests for the overlay pass itself ---
 
 #[test]
 #[ignore = "requires a GPU adapter"]
@@ -268,7 +268,7 @@ fn offscreen_overlay_pass_draws_lines() {
     assert_eq!(corner, [0, 0, 0, 255], "expected background far from either line");
 }
 
-/// §3.4's hazard, in a test: `Queue::write_buffer` is ordered relative to
+/// stage-5-map-underlays.md §3.4's hazard, in a test: `Queue::write_buffer` is ordered relative to
 /// *submission*, not relative to draw calls already recorded — writing one
 /// shared uniform buffer twice in a frame gives both draws the second
 /// value. Two layers with distinct colours, read back one pixel from each.
@@ -298,7 +298,7 @@ fn overlay_layers_use_distinct_uniform_buffers() {
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    // The default 230 km site-centred view — confirmed (§12.3's KDOX
+    // The default 230 km site-centred view — confirmed (stage-5-map-underlays.md §12.3's KDOX
     // render) to have county, state, coastline and road geometry all
     // visible at once; a tight zoom risks a window with only one layer
     // nearby, which would fail this test for the wrong reason.
@@ -341,7 +341,7 @@ fn overlay_layers_use_distinct_uniform_buffers() {
     );
 }
 
-// --- §12.3: the three visual checks, writing PPM to target/ ---
+// --- stage-5-map-underlays.md §12.3: the three visual checks, writing PPM to target/ ---
 
 fn write_scene_ppm(site_id: &str, m_per_px: f64, out_name: &str) {
     let Some((device, queue)) = try_device() else {

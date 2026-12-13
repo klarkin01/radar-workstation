@@ -58,4 +58,4 @@ so there is no async XML stream to support.
    references are surfaced from the event stream, which required a corresponding fix in
    `parse_list_xml` — a `GeneralRef` accumulation path — guarded by two regression tests.
    Confirmed against live S3 both before and after. Full account:
-   `docs/plans/dependency-inventory-remediation.md` §9.3.
+   `docs/archive/plans/dependency-inventory-remediation.md` §9.3.

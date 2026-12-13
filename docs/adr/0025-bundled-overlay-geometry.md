@@ -22,7 +22,7 @@ declutter pass. This ADR is not superseded; ADR-0028 extends it.
 ## Context
 
 ADR-0006 designated `shapefile` + `dbase` + `geo` + `lyon` for production overlay
-loading. `docs/dependency-inventory.md` E-07 objected: `shapefile` 0.6 and `dbase` 0.5
+loading. `docs/archive/dependency-inventory.md` E-07 objected: `shapefile` 0.6 and `dbase` 0.5
 are both 0.x, both single-maintainer, and `dbase` pulls `time` 0.3 — five crates on a
 startup path that must not panic (Principle 2, Stability as Ethics) and inside the
 government/defense approval surface (Principle 4). Q15 carried that objection forward as
@@ -277,7 +277,7 @@ boundary).
 
 ## Erratum (added 2026-09-02, Stage 5 / S5-c, S5-e)
 
-Two corrections, both from implementing this ADR (`docs/plans/stage-5-map-underlays.md`):
+Two corrections, both from implementing this ADR (`docs/archive/plans/stage-5-map-underlays.md`):
 
 - **§4's claim that the projection function is "the same az-eq function the radar path
   and `radar-viz` use (DRY — one projection implementation)" was wrong about the code.**
@@ -298,3 +298,11 @@ Two corrections, both from implementing this ADR (`docs/plans/stage-5-map-underl
   plain, pure function; Stage 7 (runtime site change) moves the *call* onto
   `spawn_blocking` without changing this function, which is the guarantee this ADR
   actually needs — nothing reachable from `App::redraw` takes a `&Bundle`.
+
+## Erratum (added by ADR-0036, 2026-12-05)
+
+The 2026-09-02 erratum's "Stage 7 (runtime site change) moves the *call* onto
+`spawn_blocking`" now reads **"onto a worker thread"**. There is no async runtime
+([ADR-0036](0036-std-threads-no-async-runtime.md)). The guarantee this ADR needs is
+unchanged: `overlay::project` is a plain, pure function, and nothing reachable from
+`App::redraw` takes a `&Bundle`.

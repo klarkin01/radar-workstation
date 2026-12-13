@@ -2,7 +2,7 @@
 
 **Status:** Implemented 2026-09-03 (commit `c83c049`) — see §9 Results
 **Date:** 2026-09-03
-**Parent:** `docs/plans/stage-6a-time-handling.md` §1 (findings) and §3 Part A
+**Parent:** `docs/archive/plans/stage-6a-time-handling.md` §1 (findings) and §3 Part A
 (A1–A5). This document is the executable form of Part A and nothing else.
 **Scope:** the poller anchors to the wrong volume across the chunk bucket's
 sequence-counter wrap, cannot recover from it, and the status bar reports the
@@ -419,10 +419,10 @@ plainly that the bucket's layout is observed rather than contractual:
 | `docs/adr/0014-http-ingest-own-the-boundary.md` (:208) | Erratum: strike "monotonically increasing". |
 | `docs/architecture/data-flow.md` (:113, :124) | Same two corrections. |
 | `docs/architecture/nexrad-data-types.md` (:15–17) | The three "24 hours" retention cells. |
-| `docs/dependency-inventory.md` (:371) | Same correction. |
+| `docs/archive/dependency-inventory.md` (:371) | Same correction. |
 | `crates/radar-workstation/src/ingest/s3_poll.rs` | Done in W2.1/W2.4. |
 
-Do **not** edit completed plan documents under `docs/plans/` (stage-0-1,
+Do **not** edit completed plan documents under `docs/archive/plans/` (stage-0-1,
 stage-2, dependency-inventory-remediation, documentation-remediation). They are
 records of what was known when they were written; correcting them retroactively
 destroys the audit trail. The parent plan `stage-6a-time-handling.md` is the

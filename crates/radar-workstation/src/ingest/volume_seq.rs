@@ -2,7 +2,7 @@
 //! counter over `1..=999`**, not a monotonically increasing integer. This is
 //! observed behaviour, not a documented contract — the bucket's key layout
 //! has only ever been established by direct measurement (see
-//! `docs/plans/stage-6a-time-handling.md` §1.1).
+//! `docs/archive/plans/stage-6a-time-handling.md` §1.1).
 //!
 //! Measured against `unidata-nexrad-level2-chunks`, prefix `KDOX/`,
 //! `delimiter=/`, at 2026-09-04T00:55Z: 451 `CommonPrefixes` in three
@@ -75,7 +75,7 @@ impl std::fmt::Display for VolumeSeq {
 
 /// The retained arc of the cycle, recovered from one listing: everything
 /// between `oldest` and `newest` going forward, wrap included. The arc's ends
-/// are the two sides of the largest cyclic gap (plan §2.2) — the retained set
+/// are the two sides of the largest cyclic gap (stage-6a-part-a-stale-data.md §2.2) — the retained set
 /// always occupies a contiguous arc with holes in it, so the newest volume is
 /// the element immediately *before* the largest gap and the oldest is the one
 /// immediately *after* it.
@@ -92,8 +92,9 @@ pub struct VolumeWindow {
 /// gap of ~313. The largest gap between *skipped* sequence numbers observed
 /// live is 73 (`92→165`). 180 sits an order of magnitude clear of the latter
 /// and comfortably below the former. A listing whose largest gap falls below
-/// this is still resolved deterministically, but the poller reports it (plan
-/// §2.2) because the assumption above has stopped holding.
+/// this is still resolved deterministically, but the poller reports it
+/// (stage-6a-part-a-stale-data.md §2.2) because the assumption above has
+/// stopped holding.
 pub const MIN_TRUSTED_BOUNDARY_GAP: u32 = 180;
 
 impl VolumeWindow {

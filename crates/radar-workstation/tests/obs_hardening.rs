@@ -1,12 +1,12 @@
 //! Hostile-input hardening for the surface-observation decoders
-//! (design/surface-obs.md §4.4, Phase 4.3; BC-6, NFR-ST-2). The
+//! (ADR-0035 §8; BC-6, NFR-ST-2). The
 //! `config_hardening.rs` pattern: a committed corpus run through plain
 //! assertions, then the same corpus mutated by `fuzz-support`'s seeded
 //! mutator, on stable `cargo test`.
 //!
 //! - METAR: every corpus line (real AWC reports, `fixtures/metar/`)
 //!   decodes, a set of them to golden fields; mutations never panic and
-//!   every D-14 bound holds; decode time stays under a generous ceiling.
+//!   every ADR-0035 §8 bound holds; decode time stays under a generous ceiling.
 //! - Station files: the station parser over mutations of the built-in
 //!   table's own lines and the operator-file forms.
 

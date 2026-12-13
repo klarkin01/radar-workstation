@@ -29,7 +29,7 @@ fn main() -> ExitCode {
         cli::ParseOutcome::Args(args) => args,
     };
 
-    // §6.4: --config PATH overrides the default XDG location. Neither
+    // stage-2-make-the-application-exist.md §6.4: --config PATH overrides the default XDG location. Neither
     // resolving means configuration simply doesn't persist this run
     // (HOME unset, e.g. on a service account) — FR-CP-3's "must not
     // prevent startup" applies to a missing directory too, not just a
@@ -41,7 +41,7 @@ fn main() -> ExitCode {
     };
 
     // Site resolution order: CLI argument -> config `site` -> usage error
-    // (§6.4). Only an explicit in-UI site change (Stage 7) writes `site`
+    // (stage-2-make-the-application-exist.md §6.4). Only an explicit in-UI site change (Stage 7) writes `site`
     // back to the config file — this run never does, whichever source won.
     let site = match cli::resolve_site(args.site.as_deref(), cfg.site) {
         Ok(site) => site,
@@ -71,14 +71,14 @@ fn main() -> ExitCode {
     // ADR-0033: launch backfill fills the ring behind the live volume, on
     // by default. `--headless` runs the same pipeline, so it backfills too.
     let backfill_volumes = retention_policy.backfill_volumes(cfg.history_backfill.unwrap_or(true));
-    // The render loop takes the main thread (winit, S2-c); the pipeline's
+    // The render loop takes the main thread (winit, stage-2-make-the-application-exist.md S2-c); the pipeline's
     // units run on their own threads (`pipeline` module doc).
     let mut pipeline = match Pipeline::spawn(site, Arc::clone(&state), status, cfg.poll_interval, backfill_volumes) {
         Ok(pipeline) => pipeline,
         Err(e) => return pipeline_failed(&e),
     };
 
-    // ADR-0035 / design/surface-obs.md D-3, D-13: the surface-observation
+    // ADR-0035 §2: the surface-observation
     // task — and its one connection, to aviationweather.gov — exists only
     // when the config says `obs.enabled = true`, and only on the windowed
     // path (headless draws nothing, so it fetches nothing).
@@ -93,7 +93,7 @@ fn main() -> ExitCode {
 
     let exit = if args.headless {
         // The one call Stage 2 left as a placeholder for the render loop —
-        // now a supported mode (S4-e), not a stub.
+        // now a supported mode (stage-4-first-pixels.md S4-e), not a stub.
         headless::run(&state, retention_policy);
         ExitCode::SUCCESS
     } else {
@@ -134,8 +134,8 @@ fn retention_policy_from_config(cfg: &config::Config) -> RetentionPolicy {
 }
 
 /// Runs the render loop and persists window geometry / active product /
-/// loop length on a clean shutdown (§10). A window/GPU failure exits non-zero naming
-/// `--headless` — never a silent fall-back to the headless log (S4-e).
+/// loop length on a clean shutdown (stage-4-first-pixels.md §10). A window/GPU failure exits non-zero naming
+/// `--headless` — never a silent fall-back to the headless log (stage-4-first-pixels.md S4-e).
 fn run_render(
     state: Arc<AppState>,
     site: &'static radar_workstation::sites::Site,
@@ -195,7 +195,7 @@ fn run_render(
             changes.push((config::VIEW_OBS_KEY.to_string(), persisted.show_obs.to_string()));
         }
         // Only `loop_frames` is written back; the interval and dwell are
-        // set-once preferences with no keys (D-13).
+        // set-once preferences with no keys (stage-6a-part-c-timeline.md D-13).
         if cfg.timeline_loop_frames != Some(persisted.loop_frames) {
             changes.push((config::TIMELINE_LOOP_FRAMES_KEY.to_string(), persisted.loop_frames.to_string()));
         }

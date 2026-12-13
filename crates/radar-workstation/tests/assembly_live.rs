@@ -6,11 +6,11 @@
 //!
 //! This is the first real measurement of FR-DA-3's "displayable within
 //! 30-60 seconds" claim (S1-W1 in
-//! docs/plans/stage-0-1-close-the-acquisition-path.md): wall-clock time
+//! docs/archive/plans/stage-0-1-close-the-acquisition-path.md): wall-clock time
 //! from poller start to the first SweepClosed event.
 //!
-//! `cut_identity_facts_hold_on_a_live_volume` is Stage 6a Part C Phase 0:
-//! the data facts ADR-0031 D-2/D-3 rest on, measured on a real volume.
+//! `cut_identity_facts_hold_on_a_live_volume` is stage-6a-part-c-timeline.md Phase 0:
+//! the data facts ADR-0031 §2 / §3 rest on, measured on a real volume.
 //! `RADAR_LIVE_SITE` picks the site (default KDOX) — run it once against a
 //! site in VCP 212/215 too, for SAILS:
 //!
@@ -135,7 +135,7 @@ fn polls_a_real_site_to_one_complete_volume() {
     );
 }
 
-/// One closed sweep, as Phase 0 tabulates it.
+/// One closed sweep, as that Phase 0 tabulates it.
 struct CutRow {
     elevation_number: u8,
     /// `Sweep::elevation_deg` — the first radial's angle.
@@ -148,7 +148,7 @@ struct CutRow {
     has_vel: bool,
 }
 
-/// Stage 6a Part C Phase 0 (ADR-0031 D-2, D-3). Assembles one live volume
+/// stage-6a-part-c-timeline.md Phase 0 (ADR-0031 §2, §3). Assembles one live volume
 /// that began with a `-S` chunk (so Message 5 is known) and asserts:
 ///
 /// 1. every sweep's `cut[elevation_number - 1]` exists and lies within
@@ -158,7 +158,7 @@ struct CutRow {
 ///
 /// Drives `VolumeAssembler` directly rather than through the pipeline's chain,
 /// because the check needs the decoded VCP definition, which assembly does
-/// not publish. A failure does not reopen D-2: the measured-angle fallback
+/// not publish. A failure does not reopen ADR-0031 §2: the measured-angle fallback
 /// covers it (the frame shows as lacking the tilt, never wrong).
 #[test]
 #[ignore]

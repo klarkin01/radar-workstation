@@ -1,6 +1,6 @@
-//! The surface-observation poll task (design/surface-obs.md D-6, §6.1).
+//! The surface-observation poll task (ADR-0035 §5).
 //! Supervised by `pipeline` as its own unit (`TaskKind::Obs`); spawned only
-//! on the windowed path and only when `obs.enabled` is set (D-3, D-13).
+//! on the windowed path and only when `obs.enabled` is set (ADR-0035 §2).
 //!
 //! Runs on its own thread (`rw-obs`). Start: load and place the station
 //! table (an empty placement means no fetch, ever). Then one launch fetch
@@ -10,7 +10,7 @@
 //! signal (`rt::Shutdown`), and a request in flight is ended by the client's
 //! abort handle, which `Pipeline::shutdown` aborts.
 //!
-//! **Batching against AWC's silent cap (§13.1).** AWC answers at most 400
+//! **Batching against AWC's silent cap (ADR-0035 §5).** AWC answers at most 400
 //! entries and says nothing when it truncates — a truncated response is a
 //! plain 200 with exactly 400 lines. So a response with ≥ 400 lines is
 //! treated as possibly truncated: its batch is halved and each half fetched
@@ -31,14 +31,14 @@ use crate::rt::Shutdown;
 use crate::sites::Site;
 use crate::state::AppState;
 
-/// D-6: METARs are hourly, but specials matter during severe weather.
+/// ADR-0035 §5: METARs are hourly, but specials matter during severe weather.
 pub const POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
-/// Ids per request (§13.1): the busiest-hour batch mean was 5.5 reports per
+/// Ids per request (ADR-0035 §5): the busiest-hour batch mean was 5.5 reports per
 /// station over 30 days, so 40 ids at `hours=1` is ~220 reports against the
 /// 400 cap, and the densest measured site (KLOT, 312 stations) is 8 requests.
 pub const BATCH: usize = 40;
 pub const POLL_HOURS: u8 = 1;
-/// The launch fetch's window (§13.1, D-6 as calibrated): 2 h covers the
+/// The launch fetch's window (ADR-0035 §5, as calibrated): 2 h covers the
 /// default 12-volume loop plus the 90-minute report lookback for hourly
 /// stations, at the same 8 requests at KLOT; 3 h would need 13.
 pub const LAUNCH_HOURS: u8 = 2;
@@ -65,7 +65,7 @@ pub struct TaskConfig {
     pub site: &'static Site,
     /// The operator's station file (`stations::user_path()`), if any.
     pub user_path: Option<PathBuf>,
-    /// Reports older than this, by wall clock, are evicted (D-8): the loop
+    /// Reports older than this, by wall clock, are evicted (ADR-0035 §6): the loop
     /// window plus the 90-minute lookback.
     pub retain_secs: i64,
     pub poll_interval: Duration,
@@ -95,7 +95,7 @@ impl TaskConfig {
     }
 }
 
-/// Load and place the station table (D-5, D-9), reporting what it found.
+/// Load and place the station table (ADR-0035 §4, §7), reporting what it found.
 fn load_and_place(cfg: &TaskConfig) -> (Vec<PlacedStation>, LoadReport, Vec<Event>) {
     let (table, report, mut events) = stations::load(cfg.user_path.as_deref());
     let (placed, dropped) = super::place(table.values(), cfg.site);
@@ -244,7 +244,7 @@ fn poll<S: MetarSource>(
 
 /// One request, after the inter-request gap (not before a poll's first).
 /// `None` on shutdown, including a request that failed because shutdown
-/// aborted it: that is not a fetch failure (DEC-13).
+/// aborted it: that is not a fetch failure (ADR-0036 §5).
 fn fetch<S: MetarSource>(
     source: &mut S,
     ids: &[String],
@@ -272,7 +272,7 @@ pub struct Decoded {
     pub skipped_tokens: usize,
 }
 
-/// Decode every non-blank line of every body (D-7). Pure; never panics.
+/// Decode every non-blank line of every body (ADR-0035 §3). Pure; never panics.
 pub fn decode_all(bodies: &[Bytes], now_unix: i64) -> Decoded {
     let mut out = Decoded::default();
     for body in bodies {

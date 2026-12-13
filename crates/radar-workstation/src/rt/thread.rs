@@ -1,4 +1,4 @@
-//! Named threads with an explicit stack (DEC-4). Every pipeline thread is
+//! Named threads with an explicit stack (ADR-0036 §3). Every pipeline thread is
 //! spawned here, so its name and stack size are set in one place.
 
 use std::io;
@@ -6,7 +6,7 @@ use std::thread::{Builder, JoinHandle, Scope, ScopedJoinHandle};
 
 use super::THREAD_STACK_BYTES;
 
-/// Linux truncates thread names longer than this (DEC-4).
+/// Linux truncates thread names longer than this (ADR-0036 §3).
 const MAX_THREAD_NAME: usize = 15;
 
 fn builder(name: &'static str) -> Builder {

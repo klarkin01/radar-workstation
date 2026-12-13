@@ -1,6 +1,6 @@
 use nexrad_decoder::{Radial, VcpDefinition};
 
-/// Volume-level metadata: the decoded VCP definition (Message 5, S1-W2) and
+/// Volume-level metadata: the decoded VCP definition (Message 5, stage-0-1-close-the-acquisition-path.md S1-W2) and
 /// site parameters. Lives here, not in `nexrad-decoder` — the decoder
 /// parses formats, the assembly layer holds session state.
 ///

@@ -1,4 +1,4 @@
-//! Shared application state (S2-W1, ADR-0018, Q4). `AppState` is the single
+//! Shared application state (stage-2-make-the-application-exist.md S2-W1, ADR-0018, Q4). `AppState` is the single
 //! coordination point between the data pipeline and, from Stage 4 on, the
 //! render loop.
 //!
@@ -11,7 +11,7 @@
 //! [`StatusReader`] whose publisher the ingest units already write — no copy,
 //! no second source of truth.
 //!
-//! **Stage 3 (S3-g):** `RadarState` holds grids, not raw radials. Once a
+//! **Stage 3 (stage-3-compute-layer.md S3-g):** `RadarState` holds grids, not raw radials. Once a
 //! sweep is gridded, its `Vec<Radial>` is released — the last `Arc<Sweep>`
 //! is dropped once `compute::handle_event` has gridded it. `last_complete` is metadata only ([`VolumeSummary`]), not the
 //! `VolumeScan` itself: nothing downstream needs the sweeps of a volume
@@ -43,14 +43,14 @@ pub use apply::{apply, apply_from, Origin};
 pub use history::{Frame, RetentionPolicy};
 
 /// One elevation's most recently closed sweep, held for display as grids —
-/// not the sweep itself (S3-g). Cheap to clone: `Arc` for each grid,
+/// not the sweep itself (stage-3-compute-layer.md S3-g). Cheap to clone: `Arc` for each grid,
 /// `Copy`/small-`Vec` for everything else — this is what keeps
 /// [`AppState::snapshot`]'s per-frame cost a handful of refcount bumps.
 #[derive(Debug, Clone)]
 pub struct DisplaySweep {
     pub elevation_number: u8,
     pub elevation_deg: f32,
-    /// Commanded cut angle — the tilt identity (ADR-0031 D-2).
+    /// Commanded cut angle — the tilt identity (ADR-0031 §2).
     pub cut_deg: f32,
     pub volume: VolumeId,
     pub vcp_number: u16,
@@ -62,7 +62,7 @@ pub struct DisplaySweep {
 }
 
 /// Metadata for the last successfully completed volume (FR-DA-5). Replaces
-/// the Stage 2 `Option<Arc<VolumeScan>>` (S3-g): the sweeps a `VolumeScan`
+/// the Stage 2 `Option<Arc<VolumeScan>>` (stage-3-compute-layer.md S3-g): the sweeps a `VolumeScan`
 /// held are already gridded and released by the time a volume closes, so
 /// nothing downstream needs anything but this volume's identity and the
 /// site parameters it carried. Small and `Copy` — no `Arc` needed.
@@ -153,14 +153,14 @@ pub struct StateSnapshot {
     pub frames: Vec<Arc<history::Frame>>,
     pub revision: u64,
     pub ingest: IngestStatus,
-    /// Surface observations (design/surface-obs.md D-8): one refcount bump.
+    /// Surface observations (ADR-0035 §6): one refcount bump.
     pub obs: Arc<ObsState>,
 }
 
 pub struct AppState {
     radar: RwLock<RadarState>,
     /// A second lock beside `radar`, so radar writes and obs writes never
-    /// contend (D-8). Copy-on-write: `snapshot` clones the `Arc`, a write
+    /// contend (ADR-0035 §6). Copy-on-write: `snapshot` clones the `Arc`, a write
     /// clones the state only if a snapshot still holds the old one.
     obs: RwLock<Arc<ObsState>>,
     ingest: StatusReader,
@@ -179,7 +179,7 @@ impl AppState {
 
     /// A poisoned lock (a panic while holding it) must never become a
     /// second, permanent failure mode on top of whatever panicked —
-    /// Stage 2's supervision (S2-W2) restarts the task that panicked, but
+    /// Stage 2's supervision (stage-2-make-the-application-exist.md S2-W2) restarts the task that panicked, but
     /// only if the state it touched is still usable afterwards. Recovering
     /// the guard rather than propagating the poison is what keeps a single
     /// task panic from taking every future `snapshot()` down with it,
@@ -192,7 +192,7 @@ impl AppState {
         self.radar.write().unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    /// Apply one surface-observation update (D-8). One short write lock;
+    /// Apply one surface-observation update (ADR-0035 §6). One short write lock;
     /// a poisoned lock is recovered, as `radar`'s is. Returns whether the
     /// obs `revision` was bumped.
     pub fn apply_obs(&self, update: ObsUpdate) -> bool {
@@ -217,7 +217,7 @@ impl AppState {
     }
 
     /// Apply one compute-layer update. Returns whether anything changed
-    /// (i.e. whether `revision` was bumped) — the pipeline (S2-W2) uses
+    /// (i.e. whether `revision` was bumped) — the pipeline (stage-2-make-the-application-exist.md S2-W2) uses
     /// this only for tests; production code does not need to branch on it.
     ///
     /// `StateUpdate::Info`'s `LateRadialsDiscarded`/`MissingStartChunk` are
@@ -275,7 +275,7 @@ impl AppState {
     }
 
     /// The most recent `max` reported events as formatted strings, newest
-    /// last (S4-W6 §9.1). This is the reader [`EventLog`] was written for —
+    /// last (stage-4-first-pixels.md S4-W6 §9.1). This is the reader [`EventLog`] was written for —
     /// NFR-ST-3's status bar. Briefly takes the event mutex; `max` is
     /// expected to be a handful.
     pub fn recent_events(&self, max: usize) -> Vec<(Instant, String)> {

@@ -25,7 +25,7 @@ allow = [
 ]
 
 [bans]
-# Duplicates are assessed in docs/dependency-inventory.md (Stage 4 render
+# Duplicates are assessed in docs/archive/dependency-inventory.md (Stage 4 render
 # stack addendum); warn, do not skip.
 multiple-versions = "warn"
 # The pipeline runs on std threads and blocking I/O (ADR-0036). A dependency

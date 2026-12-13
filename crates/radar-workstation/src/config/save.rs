@@ -1,4 +1,4 @@
-//! Line-preserving, atomic config save (S2-W4 §6.3). Save is
+//! Line-preserving, atomic config save (stage-2-make-the-application-exist.md S2-W4 §6.3). Save is
 //! read-modify-write at the line level: re-read the file, replace the
 //! value on lines whose key this instance changed, append genuinely new
 //! keys, and leave every other line — comments, blank lines, unknown keys,

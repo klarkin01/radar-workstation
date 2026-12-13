@@ -1,10 +1,10 @@
-//! City and radar-site label placement, and station-plot placement (S5-W6 §9,
-//! ADR-0028 §5 as amended by §3.7; design/surface-obs.md D-10): a greedy,
+//! City and radar-site label placement, and station-plot placement (stage-5-map-underlays.md S5-W6 §9,
+//! ADR-0028 §5 as amended by stage-5-map-underlays.md §3.7; ADR-0035 §7): a greedy,
 //! priority-ordered, screen-space collision cull over sized boxes. Pure — no
 //! egui types, no window — unit-tested the same way [`super::view`] and
 //! [`super::input`] are.
 //!
-//! **One pass for every source (S5-g, D-10).** Radar site ICAO identifiers,
+//! **One pass for every source (stage-5-map-underlays.md S5-g; ADR-0035 §7).** Radar site ICAO identifiers,
 //! station plots and city names are all egui drawing at `Order::Background`,
 //! competing for the same screen space; separate passes would let a city name
 //! land on a site identifier or a plot. So the caller hands [`select`] one
@@ -14,7 +14,7 @@
 //! instrument data beats place names. With the obs layer hidden the slice is
 //! exactly the Stage 5 one.
 //!
-//! **Brute-force greedy, not a uniform grid (S5-h).** The pass is
+//! **Brute-force greedy, not a uniform grid (stage-5-map-underlays.md S5-h).** The pass is
 //! self-limiting at a few hundred *placed* labels regardless of source
 //! density — collision testing is candidate-against-placed, not
 //! candidate-against-candidate — so a spatial index buys nothing at this
@@ -31,7 +31,7 @@ pub const PAD: f32 = 3.0;
 
 /// What a placed box is, for the painter: a text label (site identifier or
 /// city name) or a station plot, by its index in the frame's selected-plot
-/// list (design/surface-obs.md D-10).
+/// list (ADR-0035 §7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LabelKey {
     Text(&'static str),
@@ -49,7 +49,7 @@ pub struct LabelCandidate {
 }
 
 impl LabelCandidate {
-    /// A text label, anchored left-bottom at `screen + (5, -3)` (§9.1) —
+    /// A text label, anchored left-bottom at `screen + (5, -3)` (stage-5-map-underlays.md §9.1) —
     /// the anchor `render::ui::city_labels` draws at.
     pub fn text(world: [f32; 2], text: &'static str) -> Self {
         let w = CHAR_W * text.chars().count() as f32 + 2.0 * PAD;
@@ -57,7 +57,7 @@ impl LabelCandidate {
         Self { world, key: LabelKey::Text(text), offset: (5.0, -3.0 - h), size: (w, h) }
     }
 
-    /// A station plot's fixed box (D-10), `offset`/`size` from
+    /// A station plot's fixed box (ADR-0035 §7), `offset`/`size` from
     /// `render::obs::PLOT_BOX`.
     pub fn plot(world: [f32; 2], index: u32, offset: (f32, f32), size: (f32, f32)) -> Self {
         Self { world, key: LabelKey::Station(index), offset, size }
@@ -94,7 +94,7 @@ fn within(b: &ScreenBox, avail: [f32; 4]) -> bool {
 /// chrome-free rectangle `(min_x, min_y, max_x, max_y)` in physical pixels.
 /// `candidates` must already be in priority order — site labels, then
 /// station plots by table rank and distance, then cities in bundle order
-/// (D-10); this function does not re-sort. A candidate is culled against
+/// (ADR-0035 §7); this function does not re-sort. A candidate is culled against
 /// `avail` *before* placement — a label that would sit under the status bar
 /// or the legend is never placed, rather than placed and then hidden — then
 /// rejected if it overlaps any already-placed box; otherwise it is placed.

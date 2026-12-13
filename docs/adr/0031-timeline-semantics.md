@@ -3,9 +3,9 @@
 ## Status
 Accepted (2026-11-22)
 
-Stage 6a Part C (`docs/plans/stage-6a-part-c-timeline.md`), executing Part C (C1–C6)
-of `docs/plans/stage-6a-time-handling.md`. Resolves the playback questions that
-`docs/plans/stage-6a-checkpoint.md` §5.2 required: CK-20 (what a loop position is and
+Stage 6a Part C (`docs/archive/plans/stage-6a-part-c-timeline.md`), executing Part C (C1–C6)
+of `docs/archive/plans/stage-6a-time-handling.md`. Resolves the playback questions that
+`docs/archive/plans/stage-6a-checkpoint.md` §5.2 required: CK-20 (what a loop position is and
 what identifies a tilt), CK-22 (residency), CK-25 (age and the LIVE indicator) and
 CK-26 (the placefile time hook). Adds `REQUIREMENTS.md` §2.11 (FR-TL-1 to FR-TL-10).
 

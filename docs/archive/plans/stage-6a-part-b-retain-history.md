@@ -2,7 +2,7 @@
 
 **Status:** Implemented 2026-09-04 (commit `343c44a`) — see §10 Results
 **Date:** 2026-09-04
-**Parent:** `docs/plans/stage-6a-time-handling.md` §2 (what does not exist), §3
+**Parent:** `docs/archive/plans/stage-6a-time-handling.md` §2 (what does not exist), §3
 Part B (B1–B4), and §5 (the open questions B1 must answer). This document is
 the executable form of Part B and nothing else.
 **Precondition:** Part A is landed (`c83c049`, branch `time_handling`). The
@@ -786,9 +786,9 @@ draws anything.
 | `docs/architecture/data-flow.md` | the applier now routes into the ring; snapshot cost restated |
 | `docs/architecture/overview.md` | same, wherever it describes `RadarState`'s retention |
 | `docs/architecture/rendering.md` | the residency rule and the amended FR-RP-7 statement: a switch uploads nothing for the *displayed* frame; the history tail fills at a bounded rate |
-| `docs/plans/stage-6a-time-handling.md` | mark Part B done and correct its B2 estimate ("plausibly 20–35 MB") against §2.1's measurement. This is the live parent plan, so it does get corrected |
+| `docs/archive/plans/stage-6a-time-handling.md` | mark Part B done and correct its B2 estimate ("plausibly 20–35 MB") against §2.1's measurement. This is the live parent plan, so it does get corrected |
 
-Do **not** edit completed plan documents under `docs/plans/` (stage-0-1 through
+Do **not** edit completed plan documents under `docs/archive/plans/` (stage-0-1 through
 stage-5, and `stage-6a-part-a-stale-data.md` once it is landed). They are records
 of what was known when written.
 

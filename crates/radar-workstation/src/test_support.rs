@@ -1,4 +1,4 @@
-//! Shared unit-test helpers (`design/tokio-removal-plan.md` M-8): one way to
+//! Shared unit-test helpers: one way to
 //! build a test `AppState`, one way to wait for a condition, and one way to
 //! wait for a thread.
 

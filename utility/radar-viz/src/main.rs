@@ -6,15 +6,15 @@
 /// Products: DREF (reflectivity), DVEL (velocity), DSW (spectrum width),
 ///           DZDR (differential reflectivity), DPHI (differential phase),
 ///           DRHO (correlation coefficient); `--path grid` additionally
-///           accepts ECHO_TOPS and VIL (S3-W5), which have no radial-path
+///           accepts ECHO_TOPS and VIL (stage-3-compute-layer.md S3-W5), which have no radial-path
 ///           equivalent — they are volume-derived, not per-sweep moments.
 ///
 /// `--path radial` (default) renders directly from decoded radials with a
 /// nearest-radial search, using this tool's own hand-rolled colour tables —
 /// the harness Stages 0-2 validated the decoder against. `--path grid`
 /// renders through `compute::grid`/`compute::palette` — the same gridding
-/// and colour-mapping code the application itself uses (S3-W1/W3) — so the
-/// two paths, drawing the same fixture, are the visual cross-check S3-W5
+/// and colour-mapping code the application itself uses (stage-3-compute-layer.md S3-W1/W3) — so the
+/// two paths, drawing the same fixture, are the visual cross-check stage-3-compute-layer.md S3-W5
 /// calls for.
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -114,7 +114,7 @@ fn run_radial_path(args: &Args, all_radials: Vec<Radial>) -> Result<(), String> 
     Ok(())
 }
 
-// ── Grid path (S3-W5: SweepGrid → ColorLut PPI, same code the app uses) ───────
+// ── Grid path (stage-3-compute-layer.md S3-W5: SweepGrid → ColorLut PPI, same code the app uses) ───────
 
 fn run_grid_path(args: &Args, all_radials: Vec<Radial>) -> Result<(), String> {
     let (site_lat, site_lon) = site_lat_lon(&all_radials);
@@ -134,7 +134,7 @@ fn run_grid_path(args: &Args, all_radials: Vec<Radial>) -> Result<(), String> {
             })?;
             let sweep = build_sweep(args.sweep, radials);
             // No Message 5 on this path: the measured angle is the cut
-            // identity (the ADR-0031 D-2 fallback). One sweep, so identity
+            // identity (the ADR-0031 §2 fallback). One sweep, so identity
             // never has to match across volumes here.
             let (grid, events) = grid::grid_sweep(&sweep, display_product, sweep.elevation_deg).ok_or_else(|| {
                 format!("{display_product} not present (or ungriddable) on sweep {}", args.sweep)
@@ -190,7 +190,7 @@ fn run_grid_path(args: &Args, all_radials: Vec<Radial>) -> Result<(), String> {
     Ok(())
 }
 
-// ── Budget path (Stage 6a Part B, W1.1: measures the frame footprint) ────────
+// ── Budget path (stage-6a-part-b-retain-history.md W1.1: measures the frame footprint) ────────
 //
 // One complete volume's worth of gridded output, measured exactly as the
 // application allocates it: `grid::grid_all_base_products` per sweep, then
@@ -407,7 +407,7 @@ fn moment_kind_name(k: ProductKind) -> &'static str {
 enum RenderPath {
     Radial,
     Grid,
-    /// Stage 6a Part B, W1.1: no image output — measures one volume's
+    /// stage-6a-part-b-retain-history.md W1.1: no image output — measures one volume's
     /// gridded footprint (base products + derived) and prints it, for
     /// `docs/adr/0030-volume-history-retention.md`'s frame-size table.
     Budget,

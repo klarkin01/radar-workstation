@@ -2,11 +2,11 @@
 
 **Status:** Implemented 2026-08-05 — see §15 Results
 **Drafted:** 2026-08-04
-**Implements:** `docs/project-inventory.md` §6, Stage 3 (items 10–13)
+**Implements:** `docs/archive/project-inventory.md` §6, Stage 3 (items 10–13)
 **Baseline commit:** `41ed906` (working tree clean, branch `runtime`)
 **Toolchain:** rustc 1.95.0 / cargo 1.95.0, `x86_64-unknown-linux-gnu`
-**Predecessors:** `docs/plans/stage-0-1-close-the-acquisition-path.md` (§8 Results),
-`docs/plans/stage-2-make-the-application-exist.md` (§12 Results)
+**Predecessors:** `docs/archive/plans/stage-0-1-close-the-acquisition-path.md` (§8 Results),
+`docs/archive/plans/stage-2-make-the-application-exist.md` (§12 Results)
 
 This plan is written to be executed in a later session. It carries every decision already
 taken so implementation does not need to re-derive them from the ADRs or re-open the
@@ -899,7 +899,7 @@ and the remedy it identifies is amending the documents at the moment the code di
 | `CLAUDE.md` | Status paragraph; ADR index (0020, 0021); Open Questions (four removed); a Product Set subsection recording Q8/Q9's answers |
 | `docs/README.md` | ADR table rows; plans table row for this document |
 | `README.md` | Status statement |
-| `docs/project-inventory.md` | Stage 3 marked done in §6 |
+| `docs/archive/project-inventory.md` | Stage 3 marked done in §6 |
 
 ---
 
@@ -1053,7 +1053,7 @@ predicted, against sweeps arriving roughly twenty seconds apart.
 
 **Derived-product time per volume** (same volume, Echo Tops + VIL together):
 **595.6 ms** — this *exceeded* §3.6's ~500 ms revisit trigger. Recorded as a dated
-finding in [ADR-0005's erratum](../adr/0005-use-rayon.md#erratum-added-2026-08-05-stage-3--s3-f)
+finding in [ADR-0005's erratum](../../adr/0005-use-rayon.md#erratum-added-2026-08-05-stage-3--s3-f)
 rather than silently reached for rayon: the cost is structural (both derived products
 call the trigonometric beam-geometry conversion once per (output cell, tilt) pair — on
 the order of 10⁷ calls for a full VCP 35 volume), the process was measured to stay well
@@ -1138,7 +1138,7 @@ spacing, never on one). Recorded in `nexrad-binary-format.md` §6.1 and in
 pixel-for-pixel indistinguishably (§8.1's two-renderer comparison).
 
 **The `.pal` community-file verification (§6.1) was not performed this session** —
-recorded as a gap in [ADR-0021](../adr/0021-colour-table-format.md) rather than treated
+recorded as a gap in [ADR-0021](../../adr/0021-colour-table-format.md) rather than treated
 as complete. This development session had no network access to the community palette
 sites the format originates from. The directive table was written against the plan's
 specification and verified structurally (round-trip tests, a hand-written

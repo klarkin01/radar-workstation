@@ -1,4 +1,4 @@
-//! Grid render path (S3-W5 §8.1): draws a `SweepGrid` through a compiled
+//! Grid render path (stage-3-compute-layer.md S3-W5 §8.1): draws a `SweepGrid` through a compiled
 //! `ColorLut` — grid → LUT → PNG — instead of `render.rs`'s
 //! radial-list-plus-nearest-radial-search path. The two rendering the same
 //! fixture, product, and sweep should be visually indistinguishable apart

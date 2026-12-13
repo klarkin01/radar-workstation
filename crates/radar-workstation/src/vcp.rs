@@ -1,4 +1,4 @@
-//! VCP operational cadence (plan §2.6). Deliberately **not** in
+//! VCP operational cadence (stage-6a-part-a-stale-data.md §2.6). Deliberately **not** in
 //! `nexrad-decoder::types::vcp`: a volume's nominal duration is not decoded
 //! from any message — it is knowledge about how the WSR-88D is operated, used
 //! only to decide when a displayed scan has aged past operational usefulness.

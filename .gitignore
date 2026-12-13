@@ -1,9 +1,11 @@
 # Rust
 /target/
 
-# Claude workflow
+# Agent configuration
 CLAUDE.md
 .claude/
+
+# Local working documents, never merged (see CONTRIBUTING.md#documentation)
 design/
 
 # Editor artifacts

@@ -9,7 +9,7 @@
 //!
 //! Every accessor here is pure and has no GPU dependency, so it is reachable
 //! from `radar-viz` and from integration tests, not just the render loop
-//! (S5-b). Projection into the render loop's world frame lives in
+//! (stage-5-map-underlays.md S5-b). Projection into the render loop's world frame lives in
 //! [`project`].
 //!
 //! **Hardening (Stability as Ethics).** [`Bundle::parse`] validates the
@@ -38,7 +38,7 @@ const LABEL_ENTRY_LEN: usize = 16;
 
 /// One layer's worth of parts, or the label index when [`kind`](Self::kind)
 /// is the label layer (`first_part`/`part_count` are `0` in that case —
-/// §5.1).
+/// stage-5-map-underlays.md §5.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Layer {
     pub kind: u32,
@@ -78,7 +78,7 @@ fn read_u16(b: &[u8], off: usize) -> Option<u16> {
     b.get(off..off + 2)?.try_into().ok().map(u16::from_le_bytes)
 }
 
-/// Fixed-point bundle coordinates are 1e-7 degree units (§5.1).
+/// Fixed-point bundle coordinates are 1e-7 degree units (stage-5-map-underlays.md §5.1).
 fn fixed_to_deg(v: i32) -> f64 {
     v as f64 / 1e7
 }

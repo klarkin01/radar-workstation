@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 0 measurement for design/surface-obs.md (§13.1). Dev-only, standard
+"""The measurement behind ADR-0035 §5. Dev-only, standard
 library only, run with `python3 -I`. Never imported or run by the build.
 
     python3 -I crates/radar-workstation/tests/fixtures/metar/scan.py OUT_DIR

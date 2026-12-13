@@ -89,7 +89,7 @@ impl From<&PollError> for IngestErrorKind {
     fn from(e: &PollError) -> Self {
         match e {
             PollError::Http(http_ingest::Error::Http { status }) => Self::Http { status: *status },
-            // An abort is only ever seen during shutdown, and DEC-13 keeps
+            // An abort is only ever seen during shutdown, and ADR-0036 §5 keeps
             // it out of the status; named here so it never reads as a
             // protocol fault if one does surface.
             PollError::Http(
@@ -105,7 +105,7 @@ impl From<&PollError> for IngestErrorKind {
     }
 }
 
-/// The poller's current health, as an [`rt::watch`] value (S1-W3b, FR-DA-5).
+/// The poller's current health, as an [`rt::watch`] value (stage-0-1-close-the-acquisition-path.md S1-W3b, FR-DA-5).
 /// A watch rather than a queue: a status bar wants the *latest* status every
 /// frame, not a queue of every transition, and a watch reader cannot apply
 /// backpressure to the poller if nothing is reading it.
@@ -118,7 +118,7 @@ pub enum IngestState {
     /// `poll_once` has failed `STALLED_AFTER_CONSECUTIVE_ERRORS` times in a
     /// row.
     Stalled,
-    /// `apply_recovery` (S1-W3a) is re-anchoring or advancing past a
+    /// `apply_recovery` (stage-0-1-close-the-acquisition-path.md S1-W3a) is re-anchoring or advancing past a
     /// stalled volume this poll.
     ReAnchoring,
 }
@@ -132,7 +132,7 @@ pub struct IngestStatus {
     /// The last volume-sequence number whose `-E` chunk was seen (i.e. fully
     /// delivered). `None` until the first volume completes — no longer a `0`
     /// sentinel, and no longer republished as `new_target - 1` on a re-anchor
-    /// (plan §2.3).
+    /// (stage-6a-part-a-stale-data.md §2.3).
     pub current_volume: Option<VolumeSeq>,
     /// Launch backfill's progress (ADR-0033). Written by the backfill task,
     /// not the poller — both publish into this one watch with
@@ -160,12 +160,12 @@ impl Default for IngestStatus {
 }
 
 /// The chunk bucket keys objects as `SITE/<volume-sequence>/<timestamp>-<n>-<kind>`
-/// (confirmed live 2026-07-31 — see `docs/plans/dependency-inventory-remediation.md`,
-/// W1 Results; corrects an earlier assumption of a `SITE/YYYY/MM/DD/HH/...` calendar
+/// (confirmed live 2026-07-31 — see `docs/archive/plans/dependency-inventory-remediation.md`,
+/// §9.1, the W1 results; corrects an earlier assumption of a `SITE/YYYY/MM/DD/HH/...` calendar
 /// layout). `<volume-sequence>` is an unpadded **cyclic counter over `1..=999`**,
 /// scoped to the site, incrementing once per volume scan and rolling `999 → 1`; it
 /// is *not* monotonically increasing (the wrong assumption was written here first
-/// and then coded to — plan §1, parent A1) and is not derivable from wall-clock
+/// and then coded to — stage-6a-part-a-stale-data.md §1, stage-6a-time-handling.md A1) and is not derivable from wall-clock
 /// time. See [`super::volume_seq`]'s module doc for the measurement. Its lexical
 /// order does **not** match numeric order across digit widths (`"78"` sorts after
 /// `"709"`), so it cannot be used as a flat `start-after` anchor the way a
@@ -183,7 +183,7 @@ pub struct S3Poller<S: ChunkStore = http_ingest::S3Client> {
     client: S,
     /// The volume-sequence directory currently being drained. `None` only
     /// before the first poll resolves it (cold path). Separate from
-    /// `last_completed_volume` so neither has to serve double duty (plan §2.3).
+    /// `last_completed_volume` so neither has to serve double duty (stage-6a-part-a-stale-data.md §2.3).
     target: Option<VolumeSeq>,
     /// Volume-sequence number of the last volume whose `-E` chunk has been seen
     /// (i.e. fully delivered). `None` until the first volume completes; this is
@@ -198,7 +198,7 @@ pub struct S3Poller<S: ChunkStore = http_ingest::S3Client> {
     /// Whether any key has been seen yet for the volume currently being
     /// drained. Distinguishes "this directory doesn't exist yet" (a
     /// skipped sequence number) from "stuck partway through a real
-    /// volume" (S1-W3a) — both otherwise look identical (zero keys
+    /// volume" (stage-0-1-close-the-acquisition-path.md S1-W3a) — both otherwise look identical (zero keys
     /// returned).
     seen_any_key_in_current_volume: bool,
     /// Consecutive `poll_once` failures. Reset to 0 on any success.
@@ -214,7 +214,7 @@ pub struct S3Poller<S: ChunkStore = http_ingest::S3Client> {
 }
 
 impl<S: ChunkStore> S3Poller<S> {
-    /// `status` is external, not owned/created here (S2-W2) — `AppState`
+    /// `status` is external, not owned/created here (stage-2-make-the-application-exist.md S2-W2) — `AppState`
     /// holds a [`StatusReader`] (FR-DA-5) that must survive across pipeline
     /// restarts, but a panicking `S3Poller` does not: the supervisor
     /// (`pipeline::supervise`) rebuilds a fresh `S3Poller` on every restart,
@@ -253,10 +253,10 @@ impl<S: ChunkStore> S3Poller<S> {
     /// by the client's abort handle, which `Pipeline::shutdown` aborts.
     /// Errors are classified and published rather than causing the loop to
     /// exit, except one seen during shutdown, which is not a fault and is not
-    /// reported (DEC-13). It never stops on its own.
+    /// reported (ADR-0036 §5). It never stops on its own.
     ///
     /// Polls are `poll_interval` apart, start to start ([`next_poll`],
-    /// DEC-14).
+    /// ADR-0036 §9).
     pub fn run(mut self, app_state: &AppState, shutdown: &Shutdown, poll_interval: Duration, sink: &mut impl ChunkSink) {
         let mut scheduled = Instant::now();
         loop {
@@ -302,8 +302,8 @@ impl<S: ChunkStore> S3Poller<S> {
     }
 
     /// One poll: list what is new in the target volume and hand each chunk
-    /// to `sink` as soon as its GET returns (DEC-1 of
-    /// `design/first-render-latency-plan.md`). `Break` when the sink broke.
+    /// to `sink` as soon as its GET returns (ADR-0033
+    /// §9.2). `Break` when the sink broke.
     fn poll_once(&mut self, app_state: &AppState, sink: &mut impl ChunkSink) -> Result<ControlFlow<()>, PollError> {
         let prefix = format!("{}/", self.site_id);
 
@@ -314,7 +314,7 @@ impl<S: ChunkStore> S3Poller<S> {
                 self.report_ambiguity(app_state, &folders);
                 // Cold start: anchor to the newest retained volume (partial,
                 // and therefore the lowest-latency choice) so the first
-                // render is the live volume (E-10). The poller itself never
+                // render is the live volume (dependency-inventory-remediation.md E-10). The poller itself never
                 // walks backwards; when launch backfill is on, the volumes
                 // behind this anchor are fetched by the backfill task on its
                 // own connection (ADR-0033), from this same listing.
@@ -360,7 +360,7 @@ impl<S: ChunkStore> S3Poller<S> {
                 // directory next poll — `succ` rolls `999 → 1`. If that
                 // directory never appears (an RDA restart skips sequence
                 // numbers, as observed live) apply_recovery's re-anchor path
-                // (S1-W3a) is what keeps the poller from stalling on a
+                // (stage-0-1-close-the-acquisition-path.md S1-W3a) is what keeps the poller from stalling on a
                 // directory that will never exist. Nothing after the `-E` in
                 // this listing belongs to the volume, so stop here.
                 self.last_completed_volume = Some(target);
@@ -377,7 +377,7 @@ impl<S: ChunkStore> S3Poller<S> {
         Ok(ControlFlow::Continue(()))
     }
 
-    /// Skipped-volume and stuck-mid-volume recovery (S1-W3a). Called only
+    /// Skipped-volume and stuck-mid-volume recovery (stage-0-1-close-the-acquisition-path.md S1-W3a). Called only
     /// when `poll_once` saw zero keys this poll. Re-listing the bucket's
     /// volume folders costs a measured ~196ms (dependency-inventory-
     /// remediation.md §2.1), so this only does it when
@@ -436,7 +436,7 @@ impl<S: ChunkStore> S3Poller<S> {
         Ok(())
     }
 
-    /// The field/status resets common to both recovery actions (plan §2.3):
+    /// The field/status resets common to both recovery actions (stage-6a-part-a-stale-data.md §2.3):
     /// point `target` at `new_target`, drop the in-volume position, and
     /// publish `ReAnchoring`. Deliberately does **not** touch
     /// `last_completed_volume` or `current_volume` — a re-anchor does not
@@ -513,7 +513,7 @@ pub(super) fn list_volume_folders<S: ChunkStore>(
 /// (see `list_volume_folders`).
 ///
 /// Returns the collected keys plus the number of S3 list pages fetched — the
-/// page count is measurement instrumentation for the W1 cold-start timing
+/// page count is measurement instrumentation for the dependency-inventory-remediation.md W1 cold-start timing
 /// harness (see `mod tests`), not needed by `poll_once` itself.
 pub(super) fn list_all_keys_after<S: ChunkStore>(
     client: &mut S,
@@ -569,7 +569,7 @@ pub(super) fn fetch_key<S: ChunkStore>(
     Ok(Some(ChunkEnvelope { kind, raw_bytes }))
 }
 
-/// When the poll after one scheduled for `scheduled` starts (DEC-14):
+/// When the poll after one scheduled for `scheduled` starts (ADR-0036 §9):
 /// `poll_interval` after it, start to start, or `now` if that has already
 /// passed. A poll that overran its slot, or a stall, is followed by one poll
 /// at once and then the cadence resumes from there: missed polls are never
@@ -637,7 +637,7 @@ enum PollAction {
     AdvancePastStuckVolume { new_target: VolumeSeq },
 }
 
-/// Pure decision function for S1-W3a's skipped-volume and
+/// Pure decision function for stage-0-1-close-the-acquisition-path.md S1-W3a's skipped-volume and
 /// stuck-mid-volume recovery. `listing` is the volume-sequence folders from a
 /// fresh `list_volume_folders` call — `Some` only when the
 /// caller actually performed that (costly) listing this poll, which itself
@@ -651,7 +651,7 @@ fn next_target(state: &PollState, listing: Option<&[VolumeSeq]>) -> PollAction {
             if let Some(window) = VolumeWindow::from_listing(folders) {
                 // Recovery lands on a *complete* volume, one behind the newest
                 // — unlike the cold start, which takes the partial newest for
-                // latency (plan §2.4). Never re-anchor backwards *in time*:
+                // latency (stage-6a-part-a-stale-data.md §2.4). Never re-anchor backwards *in time*:
                 // across a wrap the correct move is backwards numerically,
                 // which is why this compares positions in the retained arc,
                 // not integers.
@@ -846,7 +846,7 @@ mod tests {
 
     #[test]
     fn cold_start_target_across_the_measured_wrap_is_the_live_volume() {
-        // Parent §1.2 verbatim: a numeric max would return 999 (03:08Z data);
+        // stage-6a-time-handling.md §1.2 verbatim: a numeric max would return 999 (03:08Z data);
         // the wrap-aware pick returns 199, the live volume seconds old.
         assert_eq!(cold_start_target(&measured_kdox_wrap()), seq(199));
     }
@@ -897,7 +897,7 @@ mod tests {
 
     #[test]
     fn the_volume_after_the_last_sequence_number_is_the_first() {
-        // The poller's advance site (`saw_end` in `poll_once`): parent §1.3's
+        // The poller's advance site (`saw_end` in `poll_once`): stage-6a-time-handling.md §1.3's
         // `1000` target can no longer be formed.
         assert_eq!(VolumeSeq::MAX.succ(), VolumeSeq::MIN);
     }
@@ -956,7 +956,7 @@ mod tests {
 
     #[test]
     fn reanchor_crosses_the_wrap_to_the_live_volume() {
-        // The failure mode that had no recovery path at all (parent §1.3):
+        // The failure mode that had no recovery path at all (stage-6a-time-handling.md §1.3):
         // stuck at 998, but the live volume is 199 (post-wrap). The correct
         // move is numerically backwards, forwards in time — to newest.pred().
         let state = poll_state(998, REANCHOR_EMPTY_POLLS, false);
@@ -1156,7 +1156,7 @@ mod tests {
         assert!(parse_list_xml(xml).is_err());
     }
 
-    // --- offline driver tests (design/tokio-removal-plan.md M-7) ---
+    // --- offline driver tests (ADR-0036 §10) ---
     //
     // `poll_once` against a `FakeBucket`, and `run` through the shared
     // `Driver` harness, which runs it on a thread as `Pipeline` does.
@@ -1450,13 +1450,13 @@ mod tests {
         driver.join();
     }
 
-    // W1 cold-start acquisition latency (E-03 + E-10). Live-network timing
+    // dependency-inventory-remediation.md W1: cold-start acquisition latency (its E-03 and E-10). Live-network timing
     // tests, `#[ignore]`d so `cargo test` never dials out. Run with:
     //
     //   cargo test -p radar-workstation -- --ignored --nocapture
     //
     // Each test prints one structured line so results can be pasted into
-    // docs/plans/dependency-inventory-remediation.md's Results section. Kept
+    // docs/archive/plans/dependency-inventory-remediation.md's Results section. Kept
     // as unit tests in this module (not `tests/`) because `poll_once`,
     // `list_all_keys_after`, and `list_volume_folders` are private —
     // measuring through a public seam would mean re-implementing this logic,
@@ -1511,8 +1511,7 @@ mod tests {
         line.split_whitespace().nth(1)?.parse().ok()
     }
 
-    /// The launch phase a first-sweep measurement started at
-    /// (first-render-latency-plan §4.4): the newest volume folder and how
+    /// The launch phase a first-sweep measurement started at: the newest volume folder and how
     /// many chunks it held just before `Pipeline::spawn`, listed on the
     /// harness's own client with the poller's own listing functions.
     struct LaunchPhase {
@@ -1573,7 +1572,7 @@ mod tests {
         state: Arc<AppState>,
     }
 
-    /// The first-sweep harness (first-render-latency-plan §4.4): records the
+    /// The first-sweep measurement harness (`#[ignore]`d): records the
     /// launch phase, spawns the production `Pipeline` for `policy` with
     /// launch backfill on or off, and samples the snapshot every 20 ms until
     /// `done` holds or `deadline` passes, then shuts the pipeline down.
@@ -1655,8 +1654,8 @@ mod tests {
     }
 
     /// The same harness with launch backfill off, ending at the first sweep
-    /// (first-render-latency-plan §4.4, M-2). Launched before elevation 1
-    /// has closed, it waits on the radar (§2.3), hence the 120 s deadline.
+    /// (ADR-0033 §9.6). Launched before elevation 1 has closed, it waits on
+    /// the radar (ADR-0033 §9.3), hence the 120 s deadline.
     /// Run with:
     ///
     ///   cargo test -p radar-workstation --lib -- --ignored --nocapture first_sweep_live_only
@@ -1727,7 +1726,7 @@ mod tests {
         println!("keepalive_amortization: first={first:?} subsequent={subsequent:?}");
     }
 
-    /// S2-W3 (§5.3): lists the chunk bucket's top-level `CommonPrefixes`
+    /// stage-2-make-the-application-exist.md S2-W3 §5.3: lists the chunk bucket's top-level `CommonPrefixes`
     /// (site codes) and diffs them against the bundled site table
     /// (`crate::sites::all()`), reusing this module's own listing/pagination
     /// machinery rather than re-implementing it. Reports mismatches in
@@ -1776,7 +1775,7 @@ mod tests {
         );
     }
 
-    /// S1-W3a, against the real bucket. Forces the poller's target one
+    /// stage-0-1-close-the-acquisition-path.md S1-W3a, against the real bucket. Forces the poller's target one
     /// volume past whatever currently exists (indistinguishable, from the
     /// poller's perspective, from a target that will never materialize —
     /// a genuine permanent gap can't be manufactured against a live site
@@ -1865,7 +1864,7 @@ mod tests {
     }
 
     /// Parent A5. Lists the real volume folders, asserts every one is inside
-    /// the observed `1..=999` cycle (the tripwire for the §2.2 assumption),
+    /// the observed `1..=999` cycle (the tripwire for the stage-6a-part-a-stale-data.md §2.2 assumption),
     /// and asserts the cold-start anchor's newest object is within one VCP
     /// cycle of now — a generous bound that still fails hard on a wrap-
     /// anchoring regression (a ~21-hour-old anchor).

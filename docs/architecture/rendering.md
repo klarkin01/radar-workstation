@@ -149,7 +149,7 @@ counties as the least prominent line. Pass 1's order is written once, in
 `render::Scene::draw`, which the offscreen read-back tests also call.
 
 **Stage 5 status** (layer numbers as amended by ADR-0032)**:** layers 1, 3, 4, 5, 6, 6a, 8, and 9 all have a data source and a
-renderer (`render::overlay`, `render::labels`) as of `docs/plans/stage-5-map-underlays.md`.
+renderer (`render::overlay`, `render::labels`) as of `docs/archive/plans/stage-5-map-underlays.md`.
 **Layer 2 has no v1.0 data source at all** — the tile subsystem is deferred to post-v1.0
 by ADR-0027 (closing Q18), so v1.0's basemap is vector-only. Layer 7 is surface
 observations (Stage 6 as revised, ADR-0035); placefiles are deferred (ADR-0034). The two-pass frame (pass 1: clear + scene; pass 2: egui) did not
@@ -189,7 +189,7 @@ That figure was off by a factor of four in range and two in azimuth against conf
 data, and it contradicted FR-ND-3 (both resolution variants must be supported) by
 discarding super-resolution at the render stage. Corrected below with figures measured
 directly from the decoder and its fixtures, per
-docs/plans/documentation-remediation.md W7. See also
+docs/archive/plans/documentation-remediation.md W7. See also
 docs/architecture/nexrad-binary-format.md for the underlying byte-level layout. -->
 
 The radar texture is generated on a polar coordinate grid. Measured from the five KDOX
@@ -257,7 +257,7 @@ no mesh and no per-vertex projection; a pre-projected polar mesh was rejected be
 would re-introduce per-sweep CPU tessellation and break FR-RP-7. See ADR-0023 for the
 rejected alternatives and their failure modes. -->
 
-### Frame pacing (Stage 4, S4-c / ADR-0022)
+### Frame pacing (ADR-0022)
 
 FR-DR-5's "target 60 fps" protects two things: that *interaction* is smooth, and that a
 *new scan does not stutter*. Rendering 60 frames a second of an unchanged image in four
@@ -268,7 +268,8 @@ request (`viewport_output[..].repaint_delay`, honoured when shorter than the idl
 and on an idle tick when `AppState::snapshot().revision` changed or the time-derived
 chrome text (data age) changed. `PresentMode::Fifo` (vsync) caps an interaction burst at
 the display rate. 60 fps under sustained pan/zoom and no stutter on scan arrival are met
-by measurement (plan §14), not by burning cycles when nothing is happening.
+by measurement (`stage-4-first-pixels.md` §14), not by burning cycles when nothing is
+happening.
 
 ### Transparency
 
@@ -337,10 +338,10 @@ projected, because azimuthal equidistant is centred on the active site and the s
 runtime choice.
 
 At renderer init the bundle is projected into azimuthal equidistant metres — **synchronously,
-on the main thread, not on `spawn_blocking`** (S5-e, ADR-0025 §4 erratum: at Stage 5 the site
-is fixed for the process lifetime, so there is exactly one projection, ever; the function
-itself is pure, so a future runtime site change (Stage 7) moves the *call* onto
-`spawn_blocking` without touching this code) — measured at ~25 ms over 729,234 points (KDOX,
+on the main thread** (ADR-0025 §4 erratum: at Stage 5 the site is fixed for the process
+lifetime, so there is exactly one projection, ever; the function itself is pure, so a
+future runtime site change (Stage 7) moves the *call* onto a worker thread without
+touching this code) — measured at ~25 ms over 729,234 points (KDOX,
 release build; the ADR predicted ~21 ms) and uploaded as a `LineList` vertex buffer plus a
 derived index buffer, then held for the lifetime of the site selection. The CPU-side copy is
 dropped after upload. The whole basemap is ~6.42 MB of bundle and ~11.48 MB of GPU buffers
@@ -443,7 +444,8 @@ The render loop selects, lays out and paints. It never fetches, decodes or proje
 
 ### Placefiles (deferred, ADR-0034)
 
-Placefiles are not in v1.0. The parked design is `design/placefiles.md`. When they
+Placefiles are not in v1.0. The parked design is summarised in
+[ADR-0034's appendix](../adr/0034-placefiles-deferred.md#appendix-the-parked-design-in-brief). When they
 return, layer 7 needs a new wgpu `TriangleList` pipeline for filled polygons (the only
 `TriangleList` today is `render::radar`'s full-screen triangle), and the icon question
 (Q23) reopens.
@@ -469,18 +471,19 @@ is never disrupted by data updates.
 
 ## Performance Targets
 
-These are design targets, not benchmarks. They should be validated during development.
+The targets are kept in one place, [REQUIREMENTS.md §4.1](../REQUIREMENTS.md) (NFR-P).
+This table holds only what has been measured against them.
 
-| Metric | Target | Stage 4 measurement |
+| Metric (REQUIREMENTS §4.1) | Measured | Source |
 |---|---|---|
-| Frame rate (steady state / interaction) | 60 fps | Not measured on-device: the build environment is a nested compositor without Vulkan surface support (see plan §16). Offscreen render verified; on-screen frame timing is a gap for a real-display session. |
-| Frame rate (new scan upload) | No perceptible drop | `revision`-gated re-upload; `plan_sync` uploads only changed grids. Not timed on-device. |
-| Frame rate (idle) | ~2 fps by design (S4-c) | By construction: `ControlFlow::WaitUntil(now + 500 ms)`. |
-| Time to first render after launch | < 2 seconds | Data path measured 2026-12-05 (live KDOX, VCP 215, headless, `design/first-render-latency-plan.md` §8.2): first sweep in 0.62–0.84 s at every launch phase with backfill on (the default). At volume start it is backfill's previous volume, in 0.66–0.84 s. With `history.backfill = false`, a launch before elevation 1 has closed waits on the radar for its first sweep (about 15 s in VCP 35); after that it is 0.58–0.76 s. GPU side not measured on-device. Palette load is < 50 ms (regression-guarded); pipeline compilation is the remaining cost. |
-| Memory per instance, history disabled (`history.budget_mb = 0`) | < 200 MB | Stage 3 headless was ~147 MB; a windowed live run on this development machine measured VmHWM ≈ 393 MB (2026-09-04, ADR-0030) — the gap is GPU-driver/Vulkan overhead this machine's discrete adapter charges to RSS, not application heap; see the ADR for the caveat and the follow-up it leaves open. |
-| Memory per instance, default history retention | < 200 MB + `history.budget_mb` | Amended 2026-09-04 (ADR-0030): a retained volume measured 28-40 MB across three live volumes (VCP 35/12/212); the default policy (12 frames, 320 MB budget) buys ~8-12 frames depending on site/VCP. |
-| GPU memory per instance | < 128 MB | Stage 3 measured 37.28 MB grids + 2.52 MB derived for one frame; with history, the resident set is bounded to a ~76 MB tail budget on top of that (ADR-0030). Not measured on-device. |
-| Texture uploads across a product/sweep switch | 0 (FR-RP-7) | **0** — `plan_sync` unit tests assert an empty upload list for both. |
+| Frame rate, steady state and interaction | Not measured on-device: the Stage 4 build environment was a nested compositor without Vulkan surface support. Offscreen render verified. | `stage-4-first-pixels.md` §16 |
+| Frame rate impact of new scan arrival | `revision`-gated re-upload; `plan_sync` uploads only changed grids. Not timed on-device. | `render::radar` tests |
+| Frame rate, idle (a design choice, not a §4.1 row) | ~2 fps by construction: `ControlFlow::WaitUntil(now + 500 ms)`. | [Frame pacing](#frame-pacing-adr-0022) |
+| Time to first render after launch | Data path, 2026-12-05 (live KDOX, VCP 215, headless): first sweep 0.58–0.76 s at every launch phase after elevation 1 has closed, backfill on or off; 0.76 s at volume start with backfill on (backfill's previous volume). With `history.backfill = false`, a launch before elevation 1 has closed waits on the radar (about 15 s in VCP 35). GPU side not measured on-device. Palette load is < 50 ms (regression-guarded); pipeline compilation is the remaining cost. | [ADR-0033 §9](../adr/0033-launch-backfill.md#9-erratum-latency-to-first-render-2026-12-04) |
+| Memory per instance, history disabled | Headless ~147 MB (Stage 3). Windowed VmHWM 328 MB on the hybrid-GPU development machine, of which ~126 MB is shared driver mappings (`Pss_Anon` 155 MB). | [ADR-0030 §5](../adr/0030-volume-history-retention.md) |
+| Memory per instance, default history retention | A retained volume is 28–40 MB (VCP 35/12/212). At the 512 MiB default the 12-frame count binds on every measured VCP. Peak RSS during backfill at the old 320 MiB default: 449 MiB median. | [ADR-0037](../adr/0037-per-instance-memory-budget.md), [ADR-0033 §9.6](../adr/0033-launch-backfill.md#96-measured) |
+| GPU memory per instance | 37.28 MB grids + 2.52 MB derived for one frame (Stage 3); with history, the resident set is bounded to a ~76 MB tail budget on top. Not measured on-device. | [ADR-0030](../adr/0030-volume-history-retention.md) |
+| Texture uploads across a product/sweep switch (FR-RP-7) | **0**: `plan_sync` unit tests assert an empty upload list for both. | `render::radar` tests |
 
 ---
 
