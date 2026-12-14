@@ -1,7 +1,7 @@
 //! The headless run mode (`--headless`). Blocks the main thread, printing a
 //! line whenever shared state changes, until stdin reaches EOF.
 //!
-//! **Stage 4 (S4-e, 2026-08-28):** this is no longer a placeholder. `main`
+//! **Stage 4 (stage-4-first-pixels.md S4-e, 2026-08-28):** this is no longer a placeholder. `main`
 //! branches once — `if args.headless { headless::run(&state, policy) } else {
 //! render::run(...) }` — and this path is the *supported* way to run the
 //! pipeline where there is no display or GPU: a server, a container, CI.
@@ -19,7 +19,7 @@ use radar_workstation::state::{AppState, RetentionPolicy, StateSnapshot};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(500);
 
-/// This stage's whole user-visible surface (S3-W2 §5.5): per revision
+/// This stage's whole user-visible surface (stage-3-compute-layer.md S3-W2 §5.5): per revision
 /// change, one line naming every sweep held, the products present on each
 /// with their grid dimensions and fill fraction, and the derived products
 /// once a volume has completed — diagnosable before there is a renderer.

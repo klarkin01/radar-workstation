@@ -36,7 +36,8 @@ Everything else in the render/UI layer is currently design-only (see the root
 ## Security posture
 
 - **Owned HTTP boundary.** `crates/http-ingest` is a workspace-local HTTP/1.1 client
-  purpose-built for the S3 acquisition path, with a compile-time host allowlist, ALPN
+  purpose-built for the S3 acquisition path and the METAR fetch, with a closed,
+  compile-time destination set (below), ALPN
   pinned to HTTP/1.1 (so HTTP/2 can never be negotiated), ~1,845 lines of first-party
   code with dedicated parser tests and a fuzz corpus gated on stable `cargo test`. See
   [ADR-0014](docs/adr/0014-http-ingest-own-the-boundary.md).
@@ -49,8 +50,20 @@ Everything else in the render/UI layer is currently design-only (see the root
 - **Overflow checks enabled in release builds** (`overflow-checks = true` in the root
   `Cargo.toml`'s `[profile.release]`) — arithmetic overflow panics rather than wrapping
   silently, even outside debug builds.
-- **No telemetry, no undisclosed network connections.** The only network connections are
-  those the user explicitly configures (radar site, tile provider, placefile URLs).
+- **No telemetry, no undisclosed network connections.** The destination set is closed and
+  fixed at compile time; no public API of `crates/http-ingest` takes a hostname
+  ([ADR-0014](docs/adr/0014-http-ingest-own-the-boundary.md),
+  [ADR-0035](docs/adr/0035-surface-observations.md)). This is the complete list:
+
+  | Destination | Host | When |
+  |---|---|---|
+  | `Bucket::Chunks` | `unidata-nexrad-level2-chunks.s3.amazonaws.com` | always: the live poller, and launch backfill's second connection unless `history.backfill = false` |
+  | `Bucket::Archive` | `unidata-nexrad-level2.s3.amazonaws.com` | defined for archive playback; nothing in v1.0 connects to it yet |
+  | `AWC_HOST` | `aviationweather.gov` | only when `obs.enabled = true`, and never in `--headless` |
+
+  Map tiles and placefiles are deferred to post-v1.0 and open no connection
+  ([ADR-0027](docs/adr/0027-tile-image-decoding.md),
+  [ADR-0034](docs/adr/0034-placefiles-deferred.md)).
 - **`cargo-deny` and `cargo-audit` run in CI** against every push and pull request.
 
 ## What is out of scope

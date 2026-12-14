@@ -18,7 +18,7 @@ pub enum RadialStatus {
     /// showed SAILS/MRLE-inserted low-level cuts (repeated elevation angle)
     /// carrying ordinary code 0 (`StartOfElevation`) with a new, incrementing
     /// `elevation_number`, never a repeated one. See S1-W4d in
-    /// `docs/plans/stage-0-1-close-the-acquisition-path.md`.
+    /// `docs/archive/plans/stage-0-1-close-the-acquisition-path.md`.
     StartOfLastElevation,
     /// A radial status code this build does not recognize. Newer RDA builds
     /// have added status codes; an unrecognized code is not by itself a

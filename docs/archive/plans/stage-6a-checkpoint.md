@@ -1,6 +1,6 @@
 # Plan — Stage 6a checkpoint: catch up, clean up, and resume time handling
 
-**Status:** in progress — Part (a) A1–A7 done 2026-11-21 (A1 open items: supply-chain advisories, an on-screen look, budget sign-off); A8 (merge) is the developer's. **No longer the ordering of the work** as of 2026-12-02. The next work item is the tokio removal (`design/tokio-removal-spike.md`)
+**Status:** Part (a) A1–A7 done 2026-11-21. Superseded as an ordering of the work, 2026-12-02.
 **Date:** 2026-11-21
 **Audited:** branch `time_handling` at `343c44a`, against `main` at `baf2d2d`
 (working tree: `QUICK-START.md` untracked; nothing else modified)
@@ -113,15 +113,15 @@ front-door documents that missed the Stage 5 sweep.
 
 | ID | Document | Finding | Severity |
 |---|---|---|---|
-| CK-01 | `docs/plans/*.md` status lines | Seven plans carry a `**Status:**` line that contradicts their own Results section or the git history: `0014-http-ingest-implementation` "Draft, not yet implemented"; `stage-0-1` "Drafted, not started"; `stage-3`, `stage-4`, `stage-5` "Drafted — not yet implemented"; `stage-6a-part-a` "proposed, not started"; `stage-6a-part-b` "pending developer review and commit" | **high** |
-| CK-02 | `docs/plans/stage-6a-time-handling.md` | The live parent plan says "proposed, not started". Part B is marked done in its body but **Part A is not**, and §5's open questions don't say which of them Q25 answered | **high** |
+| CK-01 | `docs/archive/plans/*.md` status lines | Seven plans carry a `**Status:**` line that contradicts their own Results section or the git history: `0014-http-ingest-implementation` "Draft, not yet implemented"; `stage-0-1` "Drafted, not started"; `stage-3`, `stage-4`, `stage-5` "Drafted — not yet implemented"; `stage-6a-part-a` "proposed, not started"; `stage-6a-part-b` "pending developer review and commit" | **high** |
+| CK-02 | `docs/archive/plans/stage-6a-time-handling.md` | The live parent plan says "proposed, not started". Part B is marked done in its body but **Part A is not**, and §5's open questions don't say which of them Q25 answered | **high** |
 | CK-03 | `docs/README.md` | No rows for ADR-0030, `stage-6a-time-handling`, `stage-6a-part-a-stale-data`, `stage-6a-part-b-retain-history`, or (since Stage 4) `render-adapter-selection`. The "Plans" status column is the only place plan status is collected, and it's incomplete | **high** |
 | CK-04 | `docs/architecture/overview.md` | The implementation-status banner says "Stage 3 complete … Map underlays and placefiles (layers 3–5, 7, 9) remain unbuilt — Stages 5–6". The Stage 5 sweep (Stage 5 §18 / §13) missed it. The project tree also lacks `crates/fuzz-support/` and `utility/map-bake/` | medium |
 | CK-05 | `README.md` | Status still reads "Stage 5 complete". It says nothing about wrap handling, the data-age readout, or history retention and its two config keys. Accurate as of `main`, behind as of this branch | medium |
 | CK-06 | `QUICK-START.md` (untracked) | Useful and mostly accurate, but it is a **third copy** of the run instructions and keyboard map: README "Running it", `CLAUDE.md` "Keyboard Map", and the in-app `F1` overlay hold the others. That breaks the project's DRY rule. Minor inaccuracy: "NOAA's public S3 archive" (the source is the Unidata-hosted chunk bucket, ADR-0011). It doesn't mention data age or the history keys | medium |
 | CK-07 | `CLAUDE.md` (gitignored) | Accurate through Part B, but it has become a dense second status ledger that repeats README, `overview.md` and the ADR index, so every stage now updates four status paragraphs. The render module map omits `render/offscreen.rs`, which has existed since Stage 5. DOC-01 noted it is gitignored, and that is still true | medium |
 | CK-08 | `utility/README.md` §sample files | Still says "chunks persist 24 hours" and "monotonically increasing per-site integer". It is a live document, not a record, and Part A's A1 missed it | medium |
-| CK-09 | `docs/project-inventory.md` | Its "superseded" banner ends at Stage 5, and its stage list has no Stage 6a. Stage 6 / 7 / 8 / 9 there are the only written roadmap past this point | medium |
+| CK-09 | `docs/archive/project-inventory.md` | Its "superseded" banner ends at Stage 5, and its stage list has no Stage 6a. Stage 6 / 7 / 8 / 9 there are the only written roadmap past this point | medium |
 | CK-10 | `stage-6a-part-a-stale-data.md`, `stage-6a-part-b-retain-history.md` | Part A has **no Results section** at all. Part B's §10 records the W1 measurements but none of the §6 validation outcomes: headless `frames=` climbing across three volume boundaries, windowed FR-DA-3 carry-forward, VmHWM with history on, live and GPU tests | medium |
 | CK-11 | ADR-0030 / Part B §3.5 | The default budget (`12` frames / `320` MB) was flagged as "the one number … the developer should confirm in review". It was committed, but there is no record that anyone confirmed it | low |
 | CK-12 | ADR-0030 §Decision 5 | Cites a private, untracked memory note (`dev-machine-hybrid-gpu`) as the location of follow-up work | low |
@@ -187,7 +187,7 @@ semantics for playback: §5.2 below; archive scope: CK-21).
 | `docs/architecture/overview.md` | replace the status banner with a short current statement plus a pointer to README (see A5); add `fuzz-support/` and `map-bake/` to the tree |
 | `README.md` | status: Stage 5 complete, Stage 6a Parts A–B complete (wrap-safe ingest, scan-age readout, history retention with no timeline yet). Mention the `history.*` keys and `budget_mb = 0` |
 | `utility/README.md` | correct the 24 h / monotonic claims; point at ADR-0011's erratum rather than restating it |
-| `docs/project-inventory.md` | extend the superseded banner through Stage 6a Part B, and record that Stage 6a sits before Stage 6 |
+| `docs/archive/project-inventory.md` | extend the superseded banner through Stage 6a Part B, and record that Stage 6a sits before Stage 6 |
 | `docs/adr/0011-…` | add an inline `<!-- corrected 2026-09-03, see Erratum -->` marker on the 24-hour Consequences paragraph, matching that ADR's existing convention |
 
 **A4. Decide what `QUICK-START.md` is, then remove the duplication (CK-06).**
@@ -248,8 +248,8 @@ decision for the plan document, not a new open question, unless noted.
 
 ### 5.2 Decisions the Part C plan must make
 
-**Resolved 2026-11-22** by `docs/plans/stage-6a-part-c-timeline.md` §2 and
-[ADR-0031](../adr/0031-timeline-semantics.md): CK-20 → ADR-0031 §1–§3 (a loop position
+**Resolved 2026-11-22** by `docs/archive/plans/stage-6a-part-c-timeline.md` §2 and
+[ADR-0031](../../adr/0031-timeline-semantics.md): CK-20 → ADR-0031 §1–§3 (a loop position
 is a volume; a tilt is its commanded cut angle; one grid-selection rule). CK-22 → §5
 (residency follows the focus frame). CK-23 → plan D-6 (keys recorded as this project's
 choice in `render/input.rs`). CK-24 → `REQUIREMENTS.md` §2.11, FR-TL-1 to FR-TL-10.

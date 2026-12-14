@@ -220,7 +220,7 @@ def collect_by_elevation(chunks_dir: Path, el_nums: set[int]) -> dict[int, bytes
     keys on radial status). Used for fixtures where the interesting property
     is which *elevation* a radial belongs to — e.g. a SAILS/MRLE-inserted
     low-level cut, which repeats an earlier elevation *angle* under a new,
-    incrementing `elevation_number` rather than reusing the old one (S1-W4d;
+    incrementing `elevation_number` rather than reusing the old one (stage-0-1-close-the-acquisition-path.md S1-W4d;
     see docs/architecture/nexrad-binary-format.md §6.1's corrected radial
     status table).
     """

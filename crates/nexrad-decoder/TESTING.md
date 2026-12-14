@@ -14,7 +14,7 @@ start-of-elevation, intermediate, end-of-elevation, end-of-volume).
 **KTLH VCP 212** (2026-07-31): 4 tests in `tests/decode_ktlh_vcp212.rs`, three fixtures.
 A second site, a precipitation VCP with SAILS/MRLE supplemental cuts, and the first
 standard-resolution fixture. See S1-W4d in
-`docs/plans/stage-0-1-close-the-acquisition-path.md`.
+`docs/archive/plans/stage-0-1-close-the-acquisition-path.md`.
 
 **KTLH VCP 121, archive bucket, 2010-06-01** (non-dual-pol era): 4 tests in
 `tests/decode_ktlh_vcp121_legacy.rs` against five fixtures extracted directly from a
@@ -25,7 +25,7 @@ difference from the chunk stream).
 hostile fixtures (structural truncation, hostile pointers, hostile counts, hostile
 framing) run through `corpus_never_panics` and a seeded-mutator
 `mutated_inputs_never_panic`, mirroring the pattern `http-ingest` established. Gated on
-plain `cargo test`, not a manual fuzz session. See S1-W4a.
+plain `cargo test`, not a manual fuzz session. See stage-0-1-close-the-acquisition-path.md S1-W4a.
 
 The tests themselves are good — the gap below is fixture breadth, not test quality:
 
@@ -38,7 +38,7 @@ The tests themselves are good — the gap below is fixture breadth, not test qua
 - Reserved-code handling: values reserved by the ICD (e.g. "below threshold," "range
   folded") return `None` rather than a bogus physical value.
 - Unrecognized radial status codes decode to `RadialStatus::Unknown` with geometry and
-  moment data intact, rather than discarding the radial (S1-W4c).
+  moment data intact, rather than discarding the radial (stage-0-1-close-the-acquisition-path.md S1-W4c).
 - Truncation and legacy-record-skip cases, now backed by a full hostile-input corpus
   rather than one hand-written case each.
 
@@ -62,7 +62,7 @@ Remaining gaps, not yet closed:
 
 - Only two sites. FR-ND-8's "multiple sites" is satisfied in kind but not in breadth —
   regional hardware/firmware variation across the ~160-site network is not sampled.
-- No fixture for a VCP other than 35/212/121 (e.g. 12, which was seen live during S1-W4d
+- No fixture for a VCP other than 35/212/121 (e.g. 12, which was seen live during stage-0-1-close-the-acquisition-path.md S1-W4d
   scanning at KGRK but not captured as a fixture).
 - No fixture demonstrating a missing/absent moment mid-volume (a real dropped block, as
   opposed to the synthetic corpus case).
@@ -70,7 +70,7 @@ Remaining gaps, not yet closed:
 ## The asymmetry that used to be worth naming
 
 FR-ND-6 / BC-6 / NFR-ST-2 require the decoder to never panic on malformed input. Before
-S1-W4a, that property rested on exactly one truncation test, while `http-ingest` — a
+stage-0-1-close-the-acquisition-path.md S1-W4a, that property rested on exactly one truncation test, while `http-ingest` — a
 comparable untrusted-input path — had a 31-file fuzz corpus gated on stable `cargo test`.
 That gap is now closed: `decoder_hardening.rs` mirrors the same pattern (committed
 corpus + seeded xorshift64 mutator, shared via `crates/fuzz-support`) directly against
@@ -85,4 +85,4 @@ Performance/Maintenance, 5 VCP, 15 Clutter Filter Map, 18 RDA Adaptation Data) a
 decoded by this crate. `docs/adr/0012-volume-assembly-state-machine.md`'s
 `VolumeContext` initialization and `docs/architecture/nexrad-data-types.md`'s stated
 "Role in this application" for `-S` chunks ("initialize a `VolumeContext`") both describe
-behavior that depends on decoding those messages. This is Stage 1's S1-W2 work item.
+behavior that depends on decoding those messages. This is Stage 1's stage-0-1-close-the-acquisition-path.md S1-W2 work item.

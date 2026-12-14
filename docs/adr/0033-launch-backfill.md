@@ -3,9 +3,10 @@
 ## Status
 Accepted (2026-11-25)
 
-Part 2 of `design/usability-map-over-radar-and-backfill.md`, implementing D1 of
-`docs/plans/stage-6a-time-handling.md` §3 and the v1.0 recommendation of
-`docs/plans/stage-6a-checkpoint.md` CK-21. Adds FR-DA-11 and moves D1 into
+Decided 2026-11-23 together with the map-over-radar change (ADR-0032), as a usability
+change after Stage 6a Part C. Implements D1 of
+`docs/archive/plans/stage-6a-time-handling.md` §3 and the v1.0 recommendation of
+`docs/archive/plans/stage-6a-checkpoint.md` CK-21. Adds FR-DA-11 and moves D1 into
 `REQUIREMENTS.md` §6's in-scope list. D2–D4 (archive reader, historical mode,
 enter-a-time) are not decided here and stay deferred.
 
@@ -27,7 +28,7 @@ already reads.
 
 ### 1. Live first, then backfill behind it
 
-<!-- corrected 2026-12-04: the < 2 s target did not follow from this; see Erratum -->
+<!-- corrected 2026-12-04: the < 2 s target did not follow from this; see §9 -->
 The cold-start path is unchanged. The newest volume still arrives first, so the
 < 2 s first-render target holds. The live poller hands its cold-start listing and
 anchor to backfill only after the poll that chose the anchor has delivered its
@@ -103,7 +104,7 @@ not move the display. Both properties are tested.
 
 ### 6. Fetch one volume at a time, ask the ring before sending
 
-<!-- corrected 2026-12-04: chunks are now sent as each is fetched, and a retry repeats one request; see Erratum -->
+<!-- corrected 2026-12-04: chunks are now sent as each is fetched, and a retry repeats one request; see §9 -->
 The fetch loop (`ingest::backfill::fetch`) lists and fetches each target volume
 whole, retrying up to three times, and only then feeds its chunks to the backfill
 assembler in key order. A retry therefore never feeds a volume twice. Newest first
@@ -161,7 +162,9 @@ first live sweep is within the < 2 s target in the shipped run. The 3.47 s in th
 first run is most likely network variance on the cold connection. In both runs
 backfill starts only after the live poll has returned, so it cannot delay the live
 fetch. Its gridding does share the blocking pool with the live volume's, so this is
-worth re-measuring on a slow machine. The byte budget, not `history.frames`, is what
+worth re-measuring on a slow machine.
+<!-- corrected 2026-12-05: there is no blocking pool any more. Backfill grids on its own
+thread, rw-bf-chain, and live on rw-live (ADR-0036 §3). The two compete only for cores. --> The byte budget, not `history.frames`, is what
 bounds a KDOX VCP 35 loop at the defaults, as ADR-0030 §1 predicted.
 
 ## Consequences
@@ -190,37 +193,77 @@ bounds a KDOX VCP 35 loop at the defaults, as ADR-0030 §1 predicted.
   pool (ADR-0014), and N connections would be N undisclosed-by-default connections.
   The measured 42 s is acceptable.
 
-## Erratum (added 2026-12-04, first-render latency)
+## 9. Erratum: latency to first render (2026-12-04)
 
 §1's claim that an unchanged cold-start path keeps the < 2 s first-render target was
-wrong, and §6's whole-volume fetch was part of the reason
-(`design/first-render-latency-plan.md` §2). The decisions in §1–§5 stand. The anchor is
-still handed to backfill only after the cold-start poll has fed its chunks (live first).
+wrong, and §6's whole-volume fetch was part of the reason. The decisions in §1–§5 stand.
+The anchor is still handed to backfill only after the cold-start poll has fed its chunks
+(live first). Moving that hand-off earlier was considered and not taken: with §9.2 in
+place it does not change the first render, and would only bring backfill's finish forward
+by about 3 s.
 
-- **Both fetch loops batched.** The live poller downloaded every key of a poll before
-  feeding any of them, and backfill downloaded a whole volume before sending any of it.
-  Elevation 1 closes a few chunks into a volume (the 7th chunk in VCP 35), so the chunk
-  that made the first sweep visible sat in memory behind the rest. First render grew by
-  about 55 ms per chunk already written at launch, to 5.08 s late in a VCP 215 volume.
-- **Per-chunk hand-off.** The live poller now feeds each chunk to its sink as soon as its
-  GET returns and moves its key cursor past it once fed, so a failure at key *k* resumes
-  at *k* with nothing fed twice and nothing skipped. Backfill sends each chunk of an
-  admitted volume as soon as it is fetched. A failed request, a listing or one chunk,
-  retries that request alone, up to three times, so a volume is still never fed twice.
-- **At volume start, the first render is backfill's.** A launch in the first seconds of a
-  volume finds only the `-S` chunk, and the live volume's elevation 1 waits on the radar
-  (about 15 s in VCP 35). With backfill on, its newest volume streams from its first
-  chunk, because there is no earlier volume to settle, and its elevation 1 is the first
-  sweep shown. That frame is the previous volume, 4–7 minutes old, and the status bar's
-  data-age readout says so (ADR-0031). With `history.backfill = false` there is no such
-  frame, and the first render waits on the radar.
-- **Held chunks (§6).** The next volume's chunks are still fetched while the previous one
-  settles. They are held, and sent in order once the volume is admitted. If the ring has
-  no room, they are dropped with the volume. A full ring now wastes the chunks fetched
-  during one settle, not a whole volume's download.
-- **A partial volume can stay (§6).** If a chunk fails every attempt after part of its
-  volume was sent, backfill stops with `Failed` as before, but the part already sent stays
-  in history as an incomplete frame (`complete == None`, no Echo Tops or VIL), the same
-  as a live volume that loses chunks. Before, a failed volume added nothing.
+### 9.1 Both fetch loops batched
 
-Measured results are in `design/first-render-latency-plan.md` §8.2.
+The live poller downloaded every key of a poll before feeding any of them, and backfill
+downloaded a whole volume before sending any of it. Elevation 1 closes a few chunks into
+a volume (the 7th chunk in VCP 35), so the chunk that made the first sweep visible sat in
+memory behind the rest. First render grew by about 55 ms per chunk already written at
+launch, to 5.08 s late in a VCP 215 volume. Decoding, assembling and gridding were not
+the constraint: a whole cold start's CPU work measured 37–364 ms, and gridding elevation 1
+about 3 ms.
+
+### 9.2 Per-chunk hand-off
+
+The live poller feeds each chunk to its sink as soon as its GET returns and moves its key
+cursor past it once fed, so a failure at key *k* resumes at *k* with nothing fed twice and
+nothing skipped. Backfill sends each chunk of an admitted volume as soon as it is fetched.
+A failed request, a listing or one chunk, retries that request alone, up to three times,
+so a volume is still never fed twice. Both drivers fetch through one function,
+`s3_poll::fetch_key`, so there is one copy of the one-key fetch.
+
+### 9.3 At volume start, the first render is backfill's
+
+A launch in the first seconds of a volume finds only the `-S` chunk, and the live
+volume's elevation 1 waits on the radar (about 15 s in VCP 35). With backfill on, its
+newest volume streams from its first chunk, because there is no earlier volume to
+settle, and its elevation 1 is the first sweep shown. That frame is the previous volume,
+4–7 minutes old, and the status bar's data-age readout says so (ADR-0031). With
+`history.backfill = false` there is no such frame, and the first render waits on the
+radar.
+
+### 9.4 Held chunks
+
+The next volume's chunks are still fetched while the previous one settles (§6). They are
+held, and sent in order once the volume is admitted. If the ring has no room, they are
+dropped with the volume. A full ring now wastes the chunks fetched during one settle, not
+a whole volume's download.
+
+### 9.5 A partial volume can stay
+
+If a chunk fails every attempt after part of its volume was sent, backfill stops with
+`Failed` as before, but the part already sent stays in history as an incomplete frame
+(`complete == None`, no Echo Tops or VIL), the same as a live volume that loses chunks.
+Before, a failed volume added nothing. Taking a frame back out of the ring would need a
+new ring operation for a rare case.
+
+### 9.6 Measured
+
+2026-12-05, release build, live KDOX in **VCP 215** throughout (a volume of about 420 s and
+more than 85 chunks), one run at a time, first sweep sampled every 20 ms. "Elevation 1
+already closed" launches were spread across one whole volume, about 70 s apart.
+
+| Launch | Backfill | Before (batched) | After (per chunk) |
+|---|---|---|---|
+| Elevation 1 already closed (10–85 chunks written) | on or off | 0.70–5.08 s, rising ~55 ms a chunk (14 runs) | 0.58–0.76 s, no trend with chunk count (12 runs) |
+| Volume start (1 chunk written) | on | 4.24 s, 4.60 s (from backfill's previous volume) | 0.76 s, 0.76 s (from backfill's previous volume) |
+| Volume start (before elevation 1 closes) | off | waits on the radar | waits on the radar (not observed in these runs; ~15 s in a traced VCP 35 run) |
+
+| Backfill, launch with elevation 1 already closed | Before | After |
+|---|---|---|
+| Backfill done (median) | 52.9 s | 45.0 s |
+| Peak RSS (median, max) | 459 MiB, 485 MiB | 449 MiB, 472 MiB |
+| Stop | `Complete`, history full at 8–9 of 11 | the same |
+
+Steady-state single-chunk poll latency was unchanged within network noise (median
+75.6 ms before, 88.0 ms after), and shutdown stayed under 0.5 s in every run, idle or
+during backfill. `Cargo.lock` was not changed.

@@ -1,5 +1,5 @@
 //! The chain every chunk goes through: decode → assemble → compute → apply,
-//! on the calling thread (R-5 of `design/tokio-removal-plan.md`). One
+//! on the calling thread (ADR-0036 §3). One
 //! [`Chain`] per chunk source: the live unit drives it directly as the
 //! poller's [`ChunkSink`], and backfill and the test seam drive it from a
 //! channel through [`run_chain`]. Only the `Origin` given to the applier

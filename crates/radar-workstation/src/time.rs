@@ -1,10 +1,10 @@
-//! NEXRAD date/time → UTC civil time and Unix seconds (S4-W6 §9.1, plan
-//! §2.5). A few dozen lines of arithmetic, no dependency: `paths.rs` declined
+//! NEXRAD date/time → UTC civil time and Unix seconds (stage-4-first-pixels.md S4-W6 §9.1,
+//! stage-6a-part-a-stale-data.md §2.5). A few dozen lines of arithmetic, no dependency: `paths.rs` declined
 //! `dirs`, `event.rs` declined a logging crate, and a calendar conversion this
 //! small does not justify `chrono`/`time` on the < 2 s first-render path.
 //!
 //! Library-side (not `render/`, which is binary-side by ADR-0022) because the
-//! data-age readout and the live wrap regression test (plan W6) both need
+//! data-age readout and the live wrap regression test (stage-6a-part-a-stale-data.md W6) both need
 //! NEXRAD-time → Unix-seconds from the library crate.
 //!
 //! NEXRAD carries a **modified Julian date**: whole days since 1970-01-01
@@ -97,7 +97,7 @@ fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// `YYYY-MM-DD HH:MM:SSZ` — the status bar's scan-time format (§9.1).
+/// `YYYY-MM-DD HH:MM:SSZ` — the status bar's scan-time format (stage-4-first-pixels.md §9.1).
 pub fn format_utc(t: CivilTime) -> String {
     let (y, mo, d, h, mi, s) = t;
     format!("{y:04}-{mo:02}-{d:02} {h:02}:{mi:02}:{s:02}Z")

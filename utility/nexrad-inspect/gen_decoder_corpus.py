@@ -4,7 +4,7 @@ gen_decoder_corpus.py — Generate the hostile-input fuzz corpus for
 nexrad-decoder's `parse_radial_stream`, mirroring the pattern established by
 http-ingest's `fuzz/corpus/parse_response/` (a committed corpus gated on
 plain `cargo test`, per S1-W4a in
-docs/plans/stage-0-1-close-the-acquisition-path.md).
+docs/archive/plans/stage-0-1-close-the-acquisition-path.md).
 
 Base record: `tests/fixtures/kdox_vcp35_end_of_volume.bin` — chosen because
 it is the only existing fixture with all seven moment blocks and a full

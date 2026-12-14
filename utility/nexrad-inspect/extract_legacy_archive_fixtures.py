@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 extract_legacy_archive_fixtures.py — Extract Message 31 fixtures from a
-pre-dual-pol archive volume file (S1-W4d, non-dual-pol era).
+pre-dual-pol archive volume file (stage-0-1-close-the-acquisition-path.md S1-W4d, non-dual-pol era).
 
 Unlike the real-time chunk stream, archive volume files of this era
 (`V03` extension, ~2010 and earlier at most sites) are NOT internally
@@ -15,7 +15,7 @@ would obscure both.
 Source file (2026-07-31): gunzip
     https://unidata-nexrad-level2.s3.amazonaws.com/2010/06/01/KTLH/KTLH20100601_000029_V03.gz
 VCP 121, no dual-pol moment blocks on any elevation — see
-docs/plans/stage-0-1-close-the-acquisition-path.md S1-W4d.
+docs/archive/plans/stage-0-1-close-the-acquisition-path.md S1-W4d.
 
 Usage:
     python extract_legacy_archive_fixtures.py <ar2v_file> <output_dir> --prefix ktlh_vcp121

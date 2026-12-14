@@ -9,7 +9,7 @@
 //! Encoding uses stored (uncompressed) deflate blocks, so files are larger
 //! than a real PNG encoder would produce — fine for a developer utility that
 //! writes one file per invocation. See
-//! `docs/plans/dependency-inventory-remediation.md` W6 for the design.
+//! `docs/archive/plans/dependency-inventory-remediation.md` W6 for the design.
 
 use std::io;
 use std::path::Path;
@@ -117,7 +117,7 @@ fn adler32(data: &[u8]) -> u32 {
 }
 
 /// CRC-32 (polynomial 0xEDB88320, the PNG/zlib/gzip variant), computed
-/// bit-by-bit — no lookup table, per the design in W6.
+/// bit-by-bit — no lookup table, per the design in dependency-inventory-remediation.md W6.
 fn crc32(data: &[u8]) -> u32 {
     let mut crc: u32 = 0xFFFF_FFFF;
     for &byte in data {

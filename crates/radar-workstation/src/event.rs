@@ -1,4 +1,4 @@
-//! Workspace-local typed event reporting (S1-W3c). No logging crate: every
+//! Workspace-local typed event reporting (stage-0-1-close-the-acquisition-path.md S1-W3c). No logging crate: every
 //! error this project produces needs to reach a status watch channel as
 //! typed data anyway (see [`crate::ingest::s3_poll::IngestStatus`]), so a
 //! string log line would be a second mechanism carrying the same
@@ -12,7 +12,7 @@ use crate::ingest::backfill::BackfillStop;
 use crate::ingest::s3_poll::PollError;
 use crate::ingest::volume_seq::VolumeSeq;
 
-/// Which supervised unit an event pertains to (S2-W2 §4.3). The live
+/// Which supervised unit an event pertains to (stage-2-make-the-application-exist.md S2-W2 §4.3). The live
 /// poller/assembly/compute/applier quartet is supervised together, not
 /// independently — see `pipeline`'s top-level doc comment for why. Launch
 /// backfill (ADR-0033) shares no channel with it and is its own unit.
@@ -47,12 +47,12 @@ pub enum Event {
     /// predicts. Reported, not fatal — the poller still picks deterministically.
     VolumeSequenceOrderAmbiguous { largest_gap: u32, folder_count: usize },
     /// Mirrors `assembly::AssemblyEvent::LateRadialsDiscarded` — reported by
-    /// `AppState::apply_event` (S2-W1/W2), not by the pure `state::apply`.
+    /// `AppState::apply_event` (stage-2-make-the-application-exist.md S2-W1/W2), not by the pure `state::apply`.
     LateRadialsDiscarded { elevation_number: u8, count: usize },
     /// Mirrors `assembly::AssemblyEvent::MissingStartChunk`.
     MissingStartChunk,
     /// A pipeline task's `JoinHandle` resolved to a panic. The supervisor
-    /// (S2-W2 §4.3) always follows this with a `TaskRestarted` once the
+    /// (stage-2-make-the-application-exist.md S2-W2 §4.3) always follows this with a `TaskRestarted` once the
     /// backoff elapses.
     TaskPanicked { task: TaskKind },
     TaskRestarted { task: TaskKind, after: std::time::Duration },
@@ -71,7 +71,7 @@ pub enum Event {
     /// an unclamped small value would hammer a public S3 bucket.
     ConfigPollIntervalClamped { requested_secs: u64, clamped_secs: u64 },
 
-    // --- compute layer (S3-W1/W2, `compute::grid`) ---
+    // --- compute layer (stage-3-compute-layer.md S3-W1/W2, `compute::grid`) ---
     /// A sweep's modal `azimuth_spacing_code` was neither 1 (super-res) nor
     /// 2 (standard-res); the azimuth count was inferred from radial count
     /// instead.
@@ -107,7 +107,7 @@ pub enum Event {
     /// how many of the requested volumes it fetched and why it stopped.
     BackfillFinished { fetched: usize, requested: usize, reason: BackfillStop },
 
-    // --- colour tables (S3-W3, `compute::palette`) ---
+    // --- colour tables (stage-3-compute-layer.md S3-W3, `compute::palette`) ---
     /// A `.pal` line was neither a comment, blank, nor a recognized,
     /// well-formed directive.
     PaletteLineUnparseable { product: DisplayProduct, line: usize },
@@ -129,22 +129,22 @@ pub enum Event {
     /// a layer without a version bump breaking an older binary.
     OverlayLayerUnknownKind { kind: u32 },
 
-    // --- surface observations (design/surface-obs.md §6.3, ADR-0035) ---
+    // --- surface observations (ADR-0035) ---
     /// One poll failed: transport error, HTTP status, or a body over the cap.
     /// The last good reports stay displayed (FR-SO-5).
     ObsFetchFailed { reason: String },
     /// A batch still came back at AWC's 400-entry cap after the halving
-    /// retry: some reports in it may be missing (D-6).
+    /// retry: some reports in it may be missing (ADR-0035 §5).
     ObsResponseAtCap { batch_len: usize },
-    /// Lines a poll could not decode at all (D-7's minimum). Reported once
+    /// Lines a poll could not decode at all (ADR-0035 §3's minimum). Reported once
     /// per changed count, not every poll.
     ObsReportsUndecodable { count: usize, sample: String },
     /// The operator's station file exists but could not be read; the
     /// built-in table is used.
     StationFileUnreadable { path: String, reason: String },
-    /// Lines of the operator's station file were rejected (D-5 step 4).
+    /// Lines of the operator's station file were rejected (ADR-0035 §4).
     StationFileLinesRejected { path: String, count: usize, first: Vec<(usize, &'static str)> },
-    /// The operator's station file passed a D-14 bound (4 MB or 50,000
+    /// The operator's station file passed an ADR-0035 §8 bound (4 MB or 50,000
     /// stations); parsing stopped and the partial result was kept.
     StationFileBounded { path: String },
     /// The merged station table has no station within range of the site;
@@ -284,7 +284,7 @@ impl std::fmt::Display for Event {
     }
 }
 
-/// The one place an [`Event`] becomes text. `AppState::report` (S2-W1) is
+/// The one place an [`Event`] becomes text. `AppState::report` (stage-2-make-the-application-exist.md S2-W1) is
 /// now the primary caller — it forwards every event here *and* into the
 /// bounded in-memory log below, so this stays the single formatting path
 /// rather than growing a second one. Call sites with no `Arc<AppState>` in
@@ -296,8 +296,8 @@ pub fn log_to_stderr(event: &Event) {
 
 /// How many recent events [`EventLog`] retains. An unbounded diagnostic
 /// buffer in a process that runs for hours during an active weather event is
-/// a memory leak with a friendly name (S2-W1 §3.4) — this is deliberately
-/// small, since its only consumer so far is NFR-ST-3's future status bar,
+/// a memory leak with a friendly name (stage-2-make-the-application-exist.md S2-W1 §3.4) — this is deliberately
+/// small, since its only consumer so far is NFR-ST-3's status bar,
 /// which only ever wants the most recent handful.
 const EVENT_LOG_CAPACITY: usize = 64;
 
@@ -326,7 +326,7 @@ impl EventLog {
 
     /// The most recent `max` events, newest last, each formatted through
     /// [`Event`]'s `Display` impl — `Event` is not `Clone`, and the status
-    /// bar (S4-W6 §9.1, NFR-ST-3) only ever needs the text. Formatting
+    /// bar (stage-4-first-pixels.md S4-W6 §9.1, NFR-ST-3) only ever needs the text. Formatting
     /// happens while the caller holds `AppState`'s mutex; keep `max` small.
     pub fn recent(&self, max: usize) -> Vec<(std::time::Instant, String)> {
         let skip = self.entries.len().saturating_sub(max);

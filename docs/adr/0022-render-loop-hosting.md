@@ -58,7 +58,7 @@ Roughly 400 lines of setup this project owns (`render/gpu.rs`, `render/mod.rs`'s
   OpenGL ES is the fallback for older hardware (ADR-0003), stated in code
   (`Backends::VULKAN | GL`) rather than left to the default.
 - `egui-winit` — `["wayland", "x11"]`. `links` is omitted: the app opens no URLs, and the
-  feature pulls `webbrowser` → `url` → ICU4X (measured in `docs/dependency-inventory.md`).
+  feature pulls `webbrowser` → `url` → ICU4X (measured in `docs/archive/dependency-inventory.md`).
 
 ### `render/` is a binary-side module tree (S4-f)
 
@@ -83,7 +83,7 @@ was rejected: resolver-v2 feature unification enables it in a workspace build an
   8 crates (`getrandom`, `hashbrown`, `linux-raw-sys`, `rustc-hash`, `rustix`, `syn`,
   `thiserror`, `thiserror-impl`) — up from 2 duplications before. Assessed, not
   automatically a defect: they are proc-macro/`no_std`-helper splits deep in the build
-  graph, not runtime-code divergence. `docs/dependency-inventory.md` carries the dated
+  graph, not runtime-code divergence. `docs/archive/dependency-inventory.md` carries the dated
   addendum.
 - **`cargo audit` is clean** in the new tree (after the `winit` feature trim above).
 - **No `unsafe` anywhere in `render/`** (NFR-SEC-5, BC-9). Modern wgpu creates a surface

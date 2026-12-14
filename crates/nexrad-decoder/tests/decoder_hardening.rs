@@ -4,7 +4,7 @@ use nexrad_decoder::{parse_metadata_stream, parse_radial_stream};
 // real KDOX VCP 35 fixtures already in tests/fixtures/. See that script's
 // docstring for how each file was constructed. Mirrors the pattern
 // established by http-ingest's fuzz/corpus/parse_response/ (S1-W4a in
-// docs/plans/stage-0-1-close-the-acquisition-path.md): a committed corpus
+// docs/archive/plans/stage-0-1-close-the-acquisition-path.md): a committed corpus
 // gated on plain `cargo test`, not a nightly fuzz session someone has to
 // remember to run.
 

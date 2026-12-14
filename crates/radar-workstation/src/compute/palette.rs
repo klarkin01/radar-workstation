@@ -1,4 +1,4 @@
-//! GRLevelX `.pal` colour-table format (S3-W3, Q11, ADR-0021): a documented
+//! GRLevelX `.pal` colour-table format (stage-3-compute-layer.md S3-W3, Q11, ADR-0021): a documented
 //! subset, parsed by a workspace-local parser — the same posture as
 //! `config` (ADR-0019), `http-ingest` (ADR-0014), and `nexrad-decoder`
 //! (ADR-0008): an untrusted-input parser on a must-not-crash path is owned
@@ -58,7 +58,7 @@ impl Palette {
         !self.entries.is_empty()
     }
 
-    /// The first and last entry thresholds (S4-W6 §9.2): the physical-value
+    /// The first and last entry thresholds (stage-4-first-pixels.md S4-W6 §9.2): the physical-value
     /// span the legend strip samples across. `None` when the palette has no
     /// entries — `load_all` guarantees that never happens for a bundled or
     /// well-formed user palette, but the accessor is honest about the empty
@@ -220,9 +220,9 @@ fn parse_numbers(tokens: &[&str]) -> Option<Vec<f32>> {
     tokens.iter().map(|t| t.parse::<f32>().ok()).collect()
 }
 
-/// One evaluation per possible cell value (S3-a): this is the entirety of
+/// One evaluation per possible cell value (stage-3-compute-layer.md S3-a): this is the entirety of
 /// the application's colour mapping — 256 evaluations per product, not one
-/// per gate. `scale`/`offset` are a grid's *effective* values (§4.4), so
+/// per gate. `scale`/`offset` are a grid's *effective* values (stage-3-compute-layer.md §4.4), so
 /// this needs nothing else to invert a cell back to a physical value.
 pub type ColorLut = [[u8; 4]; 256];
 
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(lut[66], [128, 128, 128, 255]);
     }
 
-    /// §12's "palette parse time for the full bundled set at startup"
+    /// stage-3-compute-layer.md §12's "palette parse time for the full bundled set at startup"
     /// measurement, kept as a regression guard like
     /// `config::tests::load_of_a_realistic_file_is_fast` rather than a
     /// one-off. This is on the < 2s first-render path from Stage 4 on.

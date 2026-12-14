@@ -1,5 +1,5 @@
 //! Live validation of the surface-observation path against the real AWC
-//! service (design/surface-obs.md L-1). `#[ignore]`d — not part of default
+//! service: one live fetch, decoded and placed (FR-SO-1). `#[ignore]`d — not part of default
 //! CI, and it opens a connection to aviationweather.gov. Run with:
 //!
 //!   cargo test -p radar-workstation --test obs_live -- --ignored

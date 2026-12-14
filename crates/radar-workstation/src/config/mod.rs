@@ -1,5 +1,5 @@
-//! Configuration persistence (S2-W4, FR-CP-1/2/3, ADR-0019). A
-//! workspace-local `key = value` parser (S2-f), not `toml` + `serde` — see
+//! Configuration persistence (stage-2-make-the-application-exist.md S2-W4, FR-CP-1/2/3, ADR-0019). A
+//! workspace-local `key = value` parser (stage-2-make-the-application-exist.md S2-f), not `toml` + `serde` — see
 //! ADR-0019 for the reasoning: this project's answer to "an untrusted-input
 //! parser on a must-not-crash path" has consistently been to own it and
 //! fuzz it, same as `http-ingest` and `nexrad-decoder`.
@@ -35,7 +35,7 @@ const POLL_INTERVAL_KEY: &str = "ingest.poll_interval_seconds";
 pub const WINDOW_WIDTH_KEY: &str = "window.width";
 pub const WINDOW_HEIGHT_KEY: &str = "window.height";
 pub const VIEW_PRODUCT_KEY: &str = "view.product";
-/// FR-DR-3/FR-CP-1 (S5-f): layer 6 (primary roads) and the reference
+/// FR-DR-3/FR-CP-1 (stage-5-map-underlays.md S5-f): layer 6 (primary roads) and the reference
 /// geometry (range rings/spokes) toggles, persisted the same one-line way
 /// `view.product` already is.
 pub const VIEW_HIGHWAYS_KEY: &str = "view.highways";
@@ -51,7 +51,7 @@ pub const HISTORY_BUDGET_MB_KEY: &str = "history.budget_mb";
 pub const HISTORY_BACKFILL_KEY: &str = "history.backfill";
 /// Out-of-range values fall back to the default and report
 /// `ConfigValueInvalid`, the same "reject, don't clamp" precedent the
-/// window-geometry keys set (§10): the operator asked for a specific
+/// window-geometry keys set (stage-4-first-pixels.md §10): the operator asked for a specific
 /// memory commitment, and every value in range is not equally safe the way
 /// a poll interval is.
 pub const HISTORY_FRAMES_RANGE: std::ops::RangeInclusive<usize> = 1..=64;
@@ -71,9 +71,9 @@ pub const TIMELINE_LOOP_FRAMES_DEFAULT: usize = 12;
 pub const TIMELINE_FRAME_MS_DEFAULT: u64 = 250;
 pub const TIMELINE_DWELL_MS_DEFAULT: u64 = 1500;
 
-/// Surface observations (design/surface-obs.md §5.1, ADR-0035).
+/// Surface observations (ADR-0035 §2; every key is in QUICK-START.md).
 /// `obs.enabled` is read-only and alone decides whether the obs task — and
-/// its one connection to `aviationweather.gov` — exists (D-3, BC-1); it
+/// its one connection to `aviationweather.gov` — exists (ADR-0035 §2, BC-1); it
 /// defaults to `false`. `obs.temperature_unit` is read-only and only
 /// formats text. `view.obs` (the `O` key) toggles display and is written
 /// back like `view.highways`.
@@ -90,7 +90,7 @@ pub enum TemperatureUnit {
     Celsius,
 }
 
-/// Window-geometry clamp bounds (S4-W7 §10). Out-of-range values fall back
+/// Window-geometry clamp bounds (stage-4-first-pixels.md S4-W7 §10). Out-of-range values fall back
 /// to the built-in default and report `ConfigValueInvalid` rather than
 /// being silently clamped — a saved geometry that doesn't fit the current
 /// display is an operator-visible surprise worth flagging, unlike the poll
@@ -101,20 +101,20 @@ pub const WINDOW_HEIGHT_RANGE: std::ops::RangeInclusive<u32> = 480..=4320;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// `None` if the file had no `site` key, an unparseable one, or an
-    /// unknown site ID — the caller (CLI site resolution, §6.4) decides
+    /// unknown site ID — the caller (CLI site resolution, stage-2-make-the-application-exist.md §6.4) decides
     /// what to do about that; this module's job is only to say cleanly
     /// what the *file* said.
     pub site: Option<&'static Site>,
     pub poll_interval: Duration,
     /// `None` when the file carried no valid `window.width` — the render
-    /// loop (S4-W1 §4.2) supplies its own 1280×800 default. Same for
+    /// loop (stage-4-first-pixels.md S4-W1 §4.2) supplies its own 1280×800 default. Same for
     /// `window_height` and `view_product`. Persisted back only on a clean
-    /// shutdown, and only when actually changed (§10).
+    /// shutdown, and only when actually changed (stage-4-first-pixels.md §10).
     pub window_width: Option<u32>,
     pub window_height: Option<u32>,
     pub view_product: Option<DisplayProduct>,
     /// `None` when the file carried no valid `view.highways`/`view.reference`
-    /// — the render loop supplies its own default (`true`, both — S5-f).
+    /// — the render loop supplies its own default (`true`, both — stage-5-map-underlays.md S5-f).
     pub show_highways: Option<bool>,
     pub show_reference: Option<bool>,
     /// `None` when the file carried no valid `history.frames`/
@@ -131,7 +131,7 @@ pub struct Config {
     pub timeline_frame_ms: Option<u64>,
     pub timeline_dwell_ms: Option<u64>,
     /// `None` when the file carried no valid `obs.enabled` — `main` treats
-    /// that as `false`: no observation connection unless asked for (D-3).
+    /// that as `false`: no observation connection unless asked for (ADR-0035 §2).
     pub obs_enabled: Option<bool>,
     pub obs_temperature_unit: Option<TemperatureUnit>,
     /// `None` → the render loop's default (`true`).
@@ -258,7 +258,7 @@ fn apply_key(config: &mut Config, key: &str, value: String, events: &mut Vec<Eve
 /// A numeric value, accepted only within `range`. Anything else
 /// (non-numeric, or numeric but out of range) is `None` plus one
 /// `ConfigValueInvalid`, so the caller falls back to its own default —
-/// §10's "out of range → default + `ConfigValueInvalid`", not a silent
+/// stage-4-first-pixels.md §10's "out of range → default + `ConfigValueInvalid`", not a silent
 /// clamp. Shared by the window-geometry keys (`u32`), the history keys
 /// (`usize`, ADR-0030) and the timeline keys (ADR-0031) rather than one
 /// copy per integer type.
@@ -289,7 +289,7 @@ fn parse_dimension(
 
 /// A `true`/`false` value, case-insensitive. Anything else is `None` plus
 /// one `ConfigValueInvalid`, the same "out of range -> default + event"
-/// shape `parse_dimension` follows (§10).
+/// shape `parse_dimension` follows (stage-4-first-pixels.md §10).
 fn parse_bool(key: &str, value: &str, events: &mut Vec<Event>) -> Option<bool> {
     match value.to_ascii_lowercase().as_str() {
         "true" => Some(true),
@@ -612,7 +612,7 @@ mod tests {
         assert_eq!(config.site.map(|s| s.id), Some("KTLH"));
     }
 
-    /// §9's "time to load and parse configuration at startup (should be
+    /// stage-2-make-the-application-exist.md §9's "time to load and parse configuration at startup (should be
     /// sub-millisecond)" measurement, kept as a regression guard rather
     /// than a one-off: a realistic-sized file loading in well under 50ms
     /// is the property that matters for the < 2s first-render budget

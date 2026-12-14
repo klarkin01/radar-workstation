@@ -346,3 +346,11 @@ scoping the vector-only basemap and are now tracked as **[Q19](../open-questions
   (Douglas–Peucker, ε = 30 m). What this ADR did not anticipate is *which* budget binds:
   not binary size, and not the projection pass, but GPU buffers — 57.29 MB unsimplified
   against a 128 MB per-instance target. -->
+
+## Erratum (added by ADR-0036, 2026-12-05)
+
+§2's panic-containment row says "decode on `spawn_blocking` inside `catch_unwind`". There
+is no async runtime any more ([ADR-0036](0036-std-threads-no-async-runtime.md)). When the
+tile subsystem returns, the decode runs **on a worker thread inside `catch_unwind`**. The
+containment itself (magic-byte dispatch, the header dimension gate, a panicking tile
+becoming a missing tile) is unchanged.

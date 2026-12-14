@@ -1,8 +1,8 @@
-//! Station plots (design/surface-obs.md D-9, FR-SO-6): compositing layer 7,
+//! Station plots (ADR-0035 §7, FR-SO-6): compositing layer 7,
 //! drawn as egui shapes at `Order::Background` — the mechanism city labels
 //! use — so there is no wgpu pipeline and no texture. Above the map lines
 //! and range rings, below site markers' labels and city labels in the
-//! shared declutter pass (D-10).
+//! shared declutter pass (ADR-0035 §7).
 //!
 //! [`plot_shapes`] is pure geometry, golden-tested without a window;
 //! [`paint`] turns its output into egui shapes. The render loop only
@@ -17,7 +17,7 @@
 //!                                ◔   = sky cover; the staff points toward where the wind comes from
 //! ```
 //!
-//! **Barb side (§13.1).** Northern Hemisphere convention: barbs and pennants
+//! **Barb side (ADR-0035 §7).** Northern Hemisphere convention: barbs and pennants
 //! on the clockwise side of the staff, seen from the station looking out
 //! along it — which is toward low pressure (Buys Ballot: back to the wind,
 //! low pressure on the left; looking along the staff is facing the wind).
@@ -43,7 +43,7 @@ pub const BARB_PX: f32 = 12.0;
 pub const BARB_SPACING_PX: f32 = 4.0;
 /// Gap between the circle and the text columns.
 const TEXT_GAP: f32 = 7.0;
-/// D-10's fixed declutter box: `(offset, size)` from the station point,
+/// ADR-0035 §7's fixed declutter box: `(offset, size)` from the station point,
 /// covering the circle, the text columns, and the inner part of the staff.
 pub const PLOT_BOX: ((f32, f32), (f32, f32)) = ((-44.0, -16.0), (76.0, 32.0));
 /// A gust is drawn only when it beats the sustained wind by this much.
@@ -103,7 +103,7 @@ pub fn barb_counts(speed_kt: u16) -> (u16, u16, u16) {
 }
 
 /// The station plot for `report` at screen point `c`. `north_rad` is local
-/// true north at the station, clockwise from screen-up (D-9). A `NIL`
+/// true north at the station, clockwise from screen-up (ADR-0035 §7). A `NIL`
 /// report draws nothing; one with neither wind nor sky draws only text.
 pub fn plot_shapes(report: &Report, c: (f32, f32), north_rad: f32, unit: TemperatureUnit) -> Vec<PlotShape> {
     let mut out = Vec::new();
@@ -198,7 +198,7 @@ fn sector(c: (f32, f32), fraction: f32) -> PlotShape {
 }
 
 /// One station selected for this frame: its index in `ObsState::stations`
-/// and the report current at the displayed time (D-8).
+/// and the report current at the displayed time (ADR-0035 §6).
 #[derive(Debug, Clone)]
 pub struct CurrentPlot {
     pub station: usize,
@@ -219,7 +219,7 @@ pub fn current_plots(obs: &ObsState, t: i64) -> Vec<CurrentPlot> {
         .collect()
 }
 
-/// The plot under the cursor, if any is within `max_px` of it (D-11): the
+/// The plot under the cursor, if any is within `max_px` of it (ADR-0035 §7): the
 /// nearest among the already-placed plots.
 pub fn nearest_plot(placed: &[(u32, (f32, f32))], cursor: (f32, f32), max_px: f32) -> Option<u32> {
     placed

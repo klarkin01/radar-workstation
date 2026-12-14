@@ -30,7 +30,7 @@ rayon is used for all CPU-bound product computation.
 ## Erratum (added 2026-08-05, Stage 3 / S3-f)
 
 **Adoption is deferred pending measurement, not reversed.** Stage 3
-(`docs/plans/stage-3-compute-layer.md` §3.6) implemented gridding and Echo Tops/VIL on
+(`docs/archive/plans/stage-3-compute-layer.md` §3.6) implemented gridding and Echo Tops/VIL on
 `tokio::task::spawn_blocking` with plain iterators instead of adding rayon, and measured
 the actual cost rather than assuming it:
 
@@ -65,3 +65,19 @@ before parallelism is even considered. If that restructuring alone does not brin
 volume-derived pass back under the trigger, rayon's parallel iterators over the output
 grid's rows are the next lever — Echo Tops and VIL are exactly the "embarrassingly
 parallel across the radial grid" workload this ADR's original Context anticipated.
+
+## Erratum (added by ADR-0036, 2026-12-05)
+
+tokio is gone ([ADR-0036](0036-std-threads-no-async-runtime.md)). Gridding and Echo
+Tops/VIL no longer run on `tokio::task::spawn_blocking`. They are plain function calls
+**on the pipeline thread** of the unit that closed the sweep (`rw-live` for live data,
+`rw-bf-chain` during launch backfill), one job at a time, exactly as before in effect:
+the old `spawn_blocking` call was awaited inline. The Consequences line above about
+rayon's pool and "tokio's async executor" no longer applies; there is no executor.
+
+The rayon trigger is restated against the thread model, and its numbers are unchanged.
+If the derived-products pass ever exceeds ~500 ms per volume again after the per-tilt
+range/height table described above, rayon is the next lever. It would then be a pool
+called from the pipeline thread, which blocks on the result. Its threads would count
+against the per-instance thread and memory budget that ADR-0036 measured (three threads
+in steady state), so the trigger is measured, not assumed, before it is added.

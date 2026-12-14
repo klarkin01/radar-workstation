@@ -1,4 +1,4 @@
-//! METAR / SPECI decoder (design/surface-obs.md D-7, FR-SO-2): only the
+//! METAR / SPECI decoder (ADR-0035 §3, FR-SO-2): only the
 //! groups a station plot and its readout need. Pure, token by token, and
 //! **never panics**: a token it does not recognise is skipped and counted.
 //! The only failure is a line without a station id and a `DDHHMMZ` time —
@@ -12,14 +12,14 @@ use std::sync::Arc;
 
 use super::StationId;
 
-/// D-14: a longer line is not a METAR.
+/// ADR-0035 §8: a longer line is not a METAR.
 pub const MAX_LINE_BYTES: usize = 512;
-/// D-14: tokens past this many are skipped and counted.
+/// ADR-0035 §8: tokens past this many are skipped and counted.
 pub const MAX_TOKENS: usize = 64;
 const MAX_WEATHER: usize = 3;
 const MAX_WEATHER_BYTES: usize = 9;
 const MAX_SKY_LAYERS: usize = 6;
-/// D-7: a report time may be up to this far after the wall clock (skew).
+/// ADR-0035 §3: a report time may be up to this far after the wall clock (skew).
 pub const CLOCK_SKEW_SECS: i64 = 600;
 
 const KT_PER_MPS: f32 = 1.943_844;
@@ -68,7 +68,7 @@ pub struct SkyLayer {
 }
 
 /// One decoded report. `raw` keeps the original line for the cursor
-/// readout (D-11), where the remarks and the `$` flag reach the operator.
+/// readout (ADR-0035 §7), where the remarks and the `$` flag reach the operator.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Report {
     pub station: StationId,
@@ -101,7 +101,7 @@ impl Report {
     }
 }
 
-/// Why a line could not be decoded at all (D-7's minimum).
+/// Why a line could not be decoded at all (ADR-0035 §3's minimum).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Undecodable {
     Empty,

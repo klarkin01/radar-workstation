@@ -119,7 +119,7 @@ log), and that key falls back to its default. Unknown keys are ignored and kept.
 | `view.highways` | `true` / `false` (the `H` toggle) | `true` | yes | FR-DR-3 |
 | `view.reference` | `true` / `false` (the `R` toggle) | `true` | yes | FR-DR-3 |
 | `history.frames` | integer, 1–64 (out of range → default) | `12` | no | [ADR-0030](docs/adr/0030-volume-history-retention.md) |
-| `history.budget_mb` | integer, 0–4096 (out of range → default) | `320` | no | [ADR-0030](docs/adr/0030-volume-history-retention.md) |
+| `history.budget_mb` | integer, 0–4096 (out of range → default) | `512` | no | [ADR-0030](docs/adr/0030-volume-history-retention.md), [ADR-0037](docs/adr/0037-per-instance-memory-budget.md) |
 | `history.backfill` | `true` / `false` (fill the loop from the bucket at launch) | `true` | no | [ADR-0033](docs/adr/0033-launch-backfill.md) |
 | `timeline.loop_frames` | integer, 2–64 (out of range → default; the `,` `.` keys) | `12` | yes | [ADR-0031](docs/adr/0031-timeline-semantics.md) |
 | `timeline.frame_ms` | integer, 50–2000 ms per loop frame (out of range → default) | `250` | no | [ADR-0031](docs/adr/0031-timeline-semantics.md) |
@@ -132,9 +132,9 @@ Values that are written back are saved only on a clean exit, and only if they ch
 
 **History and memory.** The app keeps a ring of recently completed volumes. The ring is
 bounded by both `history.frames` and `history.budget_mb`, and the oldest volume is
-dropped first. One volume costs about 28–40 MB, so the default budget holds about 8–12
-volumes and adds up to 320 MB per instance. If you run several instances on a small
-machine, lower `history.budget_mb`. `history.budget_mb = 0` keeps only the newest
+dropped first. One volume costs about 28–40 MB, so the default budget holds the full
+12 volumes on every measured scan pattern and adds up to 512 MiB per instance. If you
+run several instances on a small machine, lower `history.budget_mb`. `history.budget_mb = 0` keeps only the newest
 volume, which is the Stage 5 memory footprint. Then there is no timeline row, and `Space`
 says the loop needs at least two volumes. The loop plays the newest `timeline.loop_frames`
 retained volumes, so it can never be longer than the history holds. Every launch starts

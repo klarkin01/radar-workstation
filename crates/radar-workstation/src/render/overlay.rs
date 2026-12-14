@@ -1,9 +1,9 @@
-//! The map vector pass (layers 4–6, S5-W4 §7; over the radar since
-//! ADR-0032) and non-active radar site markers (layer 8, S5-W5 §8). One
+//! The map vector pass (layers 4–6, stage-5-map-underlays.md S5-W4 §7; over the radar since
+//! ADR-0032) and non-active radar site markers (layer 8, stage-5-map-underlays.md S5-W5 §8). One
 //! `wgpu` pipeline, one shared vertex
 //! buffer and one shared index buffer for every geometry layer (counties,
 //! states/provinces, coastline, primary roads), a per-layer draw range plus
-//! a small per-layer uniform buffer for colour (S5-d — see that decision
+//! a small per-layer uniform buffer for colour (stage-5-map-underlays.md S5-d — see that decision
 //! for why colour is a uniform, not a vertex attribute, and why each layer
 //! gets its *own* uniform buffer rather than one shared buffer written
 //! per-draw). Site markers share the same pipeline and shader (position
@@ -12,7 +12,7 @@
 //!
 //! Both site ICAO labels and projected city labels are exposed as
 //! [`labels::LabelCandidate`]s through [`OverlayRenderer::label_candidates`]
-//! — text itself is drawn by `render::ui`, not here (§8, §9.3: text stays
+//! — text itself is drawn by `render::ui`, not here (stage-5-map-underlays.md §8, §9.3: text stays
 //! out of the wgpu side, same as `render::reference::ring_labels`).
 
 use wgpu::util::DeviceExt;
@@ -53,7 +53,7 @@ const DRAW_ORDER: [(u32, [f32; 4]); 4] = [
 ];
 
 /// Dimmer than the active site's marker (`reference::MARKER_COLOR`) so the
-/// two read as the same symbol at different emphasis (§8).
+/// two read as the same symbol at different emphasis (stage-5-map-underlays.md §8).
 const SITE_MARKER_COLOR: [f32; 4] = [0.75, 0.78, 0.85, 0.55];
 
 const OVERLAY_UNIFORM_SIZE: usize = 48;
@@ -114,9 +114,9 @@ pub struct OverlayRenderer {
     site_marker_uniform: wgpu::Buffer,
     site_marker_bind_group: wgpu::BindGroup,
     /// Site ICAO labels, then projected city labels (bake rank order): the
-    /// two ends of `labels::select`'s priority order (§3.7, §9.1), kept
-    /// apart so station plots can go between them (design/surface-obs.md
-    /// D-10).
+    /// two ends of `labels::select`'s priority order (stage-5-map-underlays.md §3.7, §9.1), kept
+    /// apart so station plots can go between them (ADR-0035
+    /// §7).
     site_labels: Vec<LabelCandidate>,
     city_labels: Vec<LabelCandidate>,
 }
@@ -199,7 +199,7 @@ impl OverlayRenderer {
                 // A kind absent from `projected.layers` (no data at all —
                 // ADR-0029 §7's 13 road-less sites, in the limit) gets an
                 // empty range: `draw` skips it, not a validation error
-                // (§7).
+                // (stage-5-map-underlays.md §7).
                 let index_range =
                     projected.layers.iter().find(|l| l.kind == kind).map(|l| l.index_range.clone()).unwrap_or(0..0);
                 let uniform = device.create_buffer(&wgpu::BufferDescriptor {
@@ -217,7 +217,7 @@ impl OverlayRenderer {
             })
             .collect();
 
-        // Site markers + their ICAO label candidates (§8), projected here
+        // Site markers + their ICAO label candidates (stage-5-map-underlays.md §8), projected here
         // rather than carried in `Projected` — the site table, not the
         // bundle, is the source, and it is small enough (163 sites) that a
         // second projection pass at init costs nothing worth measuring.
@@ -288,7 +288,7 @@ impl OverlayRenderer {
     }
 
     /// Layer 8: every bundled site except the active one, drawn after the
-    /// radar pass and the reference geometry (§8).
+    /// radar pass and the reference geometry (stage-5-map-underlays.md §8).
     pub fn draw_site_markers(&self, queue: &wgpu::Queue, pass: &mut wgpu::RenderPass<'_>, camera: Camera) {
         if self.site_marker_vertex_count == 0 {
             return;
@@ -301,12 +301,12 @@ impl OverlayRenderer {
     }
 
     /// Site ICAO labels and city labels, each in priority order. The
-    /// caller concatenates sites, station plots, cities (D-10).
+    /// caller concatenates sites, station plots, cities (ADR-0035 §7).
     pub fn label_candidates(&self) -> (&[LabelCandidate], &[LabelCandidate]) {
         (&self.site_labels, &self.city_labels)
     }
 
-    /// Total GPU buffer bytes this renderer holds — the §16 measurement
+    /// Total GPU buffer bytes this renderer holds — the stage-5-map-underlays.md §16 measurement
     /// against ADR-0029's 11.46 MB.
     pub fn buffer_bytes(&self) -> u64 {
         self.vertex_buffer.size() + self.index_buffer.size() + self.site_marker_vertex_buffer.size()

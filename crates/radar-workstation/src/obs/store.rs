@@ -1,4 +1,4 @@
-//! The observation store (design/surface-obs.md D-8): per-station reports,
+//! The observation store (ADR-0035 §6): per-station reports,
 //! deduplicated, corrected, evicted, and selected at loop time. Pure — the
 //! write lock and the clock live in `AppState::apply_obs`; everything here
 //! is an ordinary unit test.
@@ -10,13 +10,13 @@ use std::time::Instant;
 
 use super::{PlacedStation, Report, StationId};
 
-/// A report older than this at the displayed time is not shown (D-8):
-/// the hourly cycle plus reporting delay. One constant; Phase 10 checks it.
+/// A report older than this at the displayed time is not shown (ADR-0035 §6):
+/// the hourly cycle plus reporting delay. One constant.
 pub const MAX_REPORT_AGE_SECS: i64 = 90 * 60;
-/// D-14: per station, the oldest are evicted past this.
+/// ADR-0035 §8: per station, the oldest are evicted past this.
 pub const MAX_REPORTS_PER_STATION: usize = 64;
 
-/// What the F1 obs block shows (D-12) — counts known once the table is
+/// What the F1 obs block shows (ADR-0035 §2) — counts known once the table is
 /// loaded and placed, plus the decode summary of the latest poll.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ObsInfo {
@@ -37,7 +37,7 @@ pub struct ObsInfo {
 }
 
 /// Everything the render loop reads about observations, behind
-/// `AppState`'s own lock (D-8). Snapshotted as one `Arc` per frame.
+/// `AppState`'s own lock (ADR-0035 §6). Snapshotted as one `Arc` per frame.
 #[derive(Debug, Clone, Default)]
 pub struct ObsState {
     /// Placed once per site load, in declutter priority order.
@@ -102,7 +102,7 @@ pub fn evict(reports: &mut BTreeMap<StationId, Vec<Arc<Report>>>, cutoff_unix: i
     changed
 }
 
-/// D-8's selection rule: the latest report with `obs_unix ≤ t` and
+/// ADR-0035 §6's selection rule: the latest report with `obs_unix ≤ t` and
 /// `t − obs_unix ≤ 90 min`, else nothing. `t` is the wall clock when live
 /// and the displayed volume's start time otherwise.
 pub fn current_at(list: &[Arc<Report>], t: i64) -> Option<&Arc<Report>> {
@@ -117,7 +117,7 @@ pub enum ObsUpdate {
     /// The task started: the placed stations and the table's F1 counts.
     Stations { stations: Arc<[PlacedStation]>, info: ObsInfo },
     /// One poll's decoded reports, and its decode summary. Reports at or
-    /// before `evict_before_unix` are dropped (D-8 retention).
+    /// before `evict_before_unix` are dropped (ADR-0035 §6 retention).
     Reports {
         reports: Vec<Report>,
         undecodable: usize,
@@ -127,14 +127,14 @@ pub enum ObsUpdate {
         at: Instant,
     },
     /// A poll whose bodies were identical to the previous poll's: only
-    /// `last_success` moves (D-8).
+    /// `last_success` moves (ADR-0035 §6).
     Unchanged { at: Instant },
     Failed { reason: String },
 }
 
 /// Apply one update. Returns whether `revision` was bumped. Reports from a
 /// station that is not placed are dropped: the table decides what is shown
-/// (D-5), whatever the server sends back.
+/// (ADR-0035 §4), whatever the server sends back.
 pub fn apply(state: &mut ObsState, update: ObsUpdate) -> bool {
     let changed = match update {
         ObsUpdate::Stations { stations, info } => {

@@ -1,4 +1,4 @@
-//! XDG base directory paths (S2-W4 §6.1, S2-g). Computed with `std::env`
+//! XDG base directory paths (stage-2-make-the-application-exist.md S2-W4 §6.1, S2-g). Computed with `std::env`
 //! directly rather than the `directories`/`dirs` crate: the application is
 //! Linux-only (`REQUIREMENTS.md`), so this is three environment variables
 //! with documented fallbacks — a few dozen lines, against a crate whose
@@ -19,22 +19,22 @@ pub fn config_dir() -> Option<PathBuf> {
 }
 
 /// `$XDG_CACHE_HOME/radar-workstation`, falling back to
-/// `$HOME/.cache/radar-workstation`. Stage 5's tile cache (FR-MU-5) uses
-/// this; no caller yet.
+/// `$HOME/.cache/radar-workstation`. Reserved, no caller: the tile cache
+/// (FR-MU-5) it was for is deferred with tiles (ADR-0027).
 pub fn cache_dir() -> Option<PathBuf> {
     xdg_dir("XDG_CACHE_HOME", ".cache")
 }
 
 /// `$XDG_DATA_HOME/radar-workstation`, falling back to
-/// `$HOME/.local/share/radar-workstation`. Stage 3's user color tables
-/// (FR-CT-3) use this; no caller yet.
+/// `$HOME/.local/share/radar-workstation`. User colour tables
+/// (FR-CT-3) and the operator's station table (ADR-0035 §4) live here.
 pub fn data_dir() -> Option<PathBuf> {
     xdg_dir("XDG_DATA_HOME", ".local/share")
 }
 
 /// An optional operator file read as UTF-8 text, bounded at `max_bytes`:
 /// the one "user override" read that palettes (FR-CT-3) and the station
-/// table (design/surface-obs.md D-5) share.
+/// table (ADR-0035 §4) share.
 ///
 /// - missing: `Ok(None)` — the common case, not an error, not reported;
 /// - readable: `Ok(Some((text, truncated)))`. Past `max_bytes` the text is

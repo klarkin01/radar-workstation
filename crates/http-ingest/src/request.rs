@@ -41,7 +41,7 @@ pub fn object_path(key: &str) -> Result<String, Error> {
 
 /// Most station ids one METAR request may carry. AWC answers at most 400
 /// entries per request, and the caller sizes batches against that
-/// (design/surface-obs.md D-6); this is a sanity bound on the request line,
+/// (ADR-0035 §5); this is a sanity bound on the request line,
 /// not the batching rule.
 pub const MAX_METAR_IDS: usize = 400;
 /// Most hours of history one METAR request may ask for.
@@ -56,7 +56,7 @@ fn is_station_id(id: &str) -> bool {
 
 /// Builds the path+query for `GET /api/data/metar?ids=…&format=raw&hours=N`
 /// — the only request `AwcClient` can make. The commas between ids are
-/// percent-encoded (`%2C`), which AWC accepts (§13.1).
+/// percent-encoded (`%2C`), which AWC accepts (ADR-0035 §5).
 pub fn metar_query(ids: &[&str], hours: u8) -> Result<String, Error> {
     if ids.is_empty() || ids.len() > MAX_METAR_IDS {
         return Err(Error::InvalidInput("METAR request needs 1..=400 station ids"));

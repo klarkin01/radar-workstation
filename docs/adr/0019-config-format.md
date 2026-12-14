@@ -9,7 +9,7 @@ ADR records the file format, not the key set.
 
 ## Context
 FR-CP-1/2/3 require persisted, human-editable, plain-text configuration that must never
-prevent startup, even when missing or corrupt. `docs/plans/stage-2-make-the-application-exist.md`
+prevent startup, even when missing or corrupt. `docs/archive/plans/stage-2-make-the-application-exist.md`
 §6.2 posed this as an explicit user decision (S2-f) because option 1 adds dependencies, and
 `CLAUDE.md` requires asking before doing that.
 

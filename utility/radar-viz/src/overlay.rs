@@ -65,7 +65,7 @@ pub fn draw_overlay(
             .iter()
             .map(|&(lon, lat)| {
                 // The production az-eq projection (compute::geometry,
-                // S5-c/ADR-0025 §4 erratum) — this used to be a private
+                // stage-5-map-underlays.md S5-c/ADR-0025 §4 erratum) — this used to be a private
                 // copy here; deleting it and calling the production
                 // function is what makes ADR-0025 §4's DRY claim true.
                 // Metres -> km at this call site, since radar-viz's raster

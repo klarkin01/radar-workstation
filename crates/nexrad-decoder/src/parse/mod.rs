@@ -18,12 +18,12 @@ const SIZE_HW_OFFSET: usize = CTM_HEADER_SIZE;
 /// `with_capacity` hint to avoid reallocation growth, not a hard limit.
 const TYPICAL_RADIALS_PER_CHUNK: usize = 120;
 
-/// The fields of the 16-byte message header (§5 of the format doc) that
+/// The fields of the 16-byte message header (`nexrad-binary-format.md` §5) that
 /// every caller of [`for_each_message`] needs to decide what to do with a
 /// record. Framing fields (`seq_num`, `julian_date`, `time_ms`,
 /// `num_segments`, `segment_num`) are not exposed because no caller needs
 /// them yet — `for_each_message` itself is where segment handling would go
-/// if a message in scope ever needed it (see §15 of the format doc: not
+/// if a message in scope ever needed it (see `nexrad-binary-format.md` §15: not
 /// needed for Message 5 at any defined VCP's elevation count).
 pub(crate) struct MessageHeader {
     pub msg_type: u8,

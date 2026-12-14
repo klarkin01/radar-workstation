@@ -1,4 +1,4 @@
-//! Hostile-input hardening for `config::load` (S2-W4 §6.5). Mirrors the
+//! Hostile-input hardening for `config::load` (stage-2-make-the-application-exist.md S2-W4 §6.5). Mirrors the
 //! pattern `http-ingest`'s `fuzz/corpus/parse_response/` and
 //! `nexrad-decoder`'s `tests/decoder_hardening.rs` established: a committed
 //! corpus run through a plain assertion, then the same corpus mutated by

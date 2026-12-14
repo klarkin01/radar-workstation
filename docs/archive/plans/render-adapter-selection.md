@@ -4,7 +4,7 @@
 §11 Verification matrix).
 **Drafted:** 2026-08-28
 **Fixes:** startup crash on hybrid-GPU Linux systems (see §1); three error-reporting defects (§2)
-**Baseline:** branch `first_pixels`, after `docs/plans/stage-4-first-pixels.md`
+**Baseline:** branch `first_pixels`, after `docs/archive/plans/stage-4-first-pixels.md`
 **Touches:** `crates/radar-workstation/src/render/{gpu.rs,mod.rs}`, new `render/adapter.rs`,
 `crates/radar-workstation/src/main.rs`, `docs/adr/`, `CLAUDE.md`
 **New dependencies:** none. Display discovery uses `std::fs` against sysfs.
@@ -54,9 +54,9 @@ working operator override when the heuristic is wrong.
 
 | # | Defect | Location |
 |---|---|---|
-| E1 | Every `run_app` error is laundered into `GpuInitError::Surface`, producing `could not create a render surface: Exit Failure: 1` for a failure that happened many frames *after* successful init, and misdirecting the operator to `--headless` when their display is fine | [mod.rs:103](../../crates/radar-workstation/src/render/mod.rs#L103) |
-| E2 | The comment claims `with_env()` honours `WGPU_POWER_PREF`. It does not — `InstanceDescriptor::with_env` (wgpu-types 30.0.1) reads only `WGPU_BACKEND`, `WGPU_VALIDATION`/`WGPU_DEBUG` and backend options. `PowerPreference::from_env()` is a separate function that is never called, so the documented escape hatch for exactly this hardware is silently inert | [gpu.rs:56-58](../../crates/radar-workstation/src/render/gpu.rs#L56-L58) |
-| E3 | `main` suggests `--headless` for *any* `Err` from `render::run`, including mid-session failures | [main.rs:137](../../crates/radar-workstation/src/main.rs#L137) |
+| E1 | Every `run_app` error is laundered into `GpuInitError::Surface`, producing `could not create a render surface: Exit Failure: 1` for a failure that happened many frames *after* successful init, and misdirecting the operator to `--headless` when their display is fine | [mod.rs:103](../../../crates/radar-workstation/src/render/mod.rs#L103) |
+| E2 | The comment claims `with_env()` honours `WGPU_POWER_PREF`. It does not — `InstanceDescriptor::with_env` (wgpu-types 30.0.1) reads only `WGPU_BACKEND`, `WGPU_VALIDATION`/`WGPU_DEBUG` and backend options. `PowerPreference::from_env()` is a separate function that is never called, so the documented escape hatch for exactly this hardware is silently inert | [gpu.rs:56-58](../../../crates/radar-workstation/src/render/gpu.rs#L56-L58) |
+| E3 | `main` suggests `--headless` for *any* `Err` from `render::run`, including mid-session failures | [main.rs:137](../../../crates/radar-workstation/src/main.rs#L137) |
 
 ---
 
@@ -185,15 +185,15 @@ Variants: `Surface(String)`, `NoAdapter(String)`, `Device(String)`,
 `name (backend, pci)` and names `RADAR_GPU`. Rename references across `render/` and `main.rs`.
 
 **S5 — fix the error paths (E1, E3).**
-[mod.rs:103](../../crates/radar-workstation/src/render/mod.rs#L103): map `run_app`'s error to
+[mod.rs:103](../../../crates/radar-workstation/src/render/mod.rs#L103): map `run_app`'s error to
 `RenderError::EventLoop`, not `Surface`. Same for `EventLoop::new()` at
-[mod.rs:71](../../crates/radar-workstation/src/render/mod.rs#L71).
-In `run_render` ([main.rs:133-139](../../crates/radar-workstation/src/main.rs#L133-L139)), print the
+[mod.rs:71](../../../crates/radar-workstation/src/render/mod.rs#L71).
+In `run_render` ([main.rs:133-139](../../../crates/radar-workstation/src/main.rs#L133-L139)), print the
 `--headless` line only for `Surface | NoAdapter | Device | NoPresentableAdapter`. For
 `PresentationLost` print the adapter and the `RADAR_GPU` hint; for `EventLoop` print the cause
 alone. Exit code stays `ExitCode::FAILURE` in all cases.
 
-**S6 — the startup diagnostic line ([mod.rs:411-414](../../crates/radar-workstation/src/render/mod.rs#L411-L414)).**
+**S6 — the startup diagnostic line ([mod.rs:411-414](../../../crates/radar-workstation/src/render/mod.rs#L411-L414)).**
 Extend it to name the adapter and *why* it was chosen, so the next report of this class is
 one line long:
 
@@ -205,7 +205,7 @@ Reasons: `matched connected display`, `matched display vendor/device`, `no displ
 ranked presentable adapter`, `forced by RADAR_GPU`, `software rasteriser — no hardware adapter could present`.
 
 **S7 — late-failure guard (§4.4)** in `render/mod.rs` around
-[the reconfigure at mod.rs:245](../../crates/radar-workstation/src/render/mod.rs#L245).
+[the reconfigure at mod.rs:245](../../../crates/radar-workstation/src/render/mod.rs#L245).
 
 ---
 

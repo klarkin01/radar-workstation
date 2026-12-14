@@ -5,7 +5,7 @@
 //! become `#[ignore]`d live tests against real S3 instead. This is a real
 //! coverage reduction for a `utility/`-only crate (dev-only per CLAUDE.md),
 //! traded for the security properties the allowlist buys everywhere else —
-//! see docs/plans/0014-http-ingest-implementation.md §7.3.
+//! see docs/archive/plans/0014-http-ingest-implementation.md §7.3.
 
 use nexrad_sample::{download_sample, split_s3_url, AcquisitionError};
 use std::fs;

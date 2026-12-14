@@ -1,12 +1,12 @@
 //! One value, many readers: the latest value wins, and a reader never holds
-//! up a publisher (DEC-10). Serves the ingest status, backfill's
+//! up a publisher (ADR-0036 §6). Serves the ingest status, backfill's
 //! closed-volume counter, the cold-start anchor hand-off and, through
 //! [`super::Shutdown`], the shutdown signal.
 //!
 //! A watch is a `Mutex` plus a `Condvar`. Each waiter checks its predicate
 //! under the same mutex the publisher takes before it notifies, so no wakeup
 //! is lost. Every wait has a timeout, so the worst a bug could do is delay a
-//! wait; it could never hang one (DEC-6). Every lock recovers from poison,
+//! wait; it could never hang one (ADR-0036 §6). Every lock recovers from poison,
 //! as `AppState` does (ADR-0018): a panic in one thread cannot stop another
 //! from reading the value.
 

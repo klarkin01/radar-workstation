@@ -1,4 +1,4 @@
-//! The runtime boundary (`design/tokio-removal-plan.md`, M-1/M-9). `rt` is
+//! The runtime boundary (ADR-0036 §2). `rt` is
 //! the one place concurrency primitives are defined: named threads
 //! ([`spawn`], [`spawn_scoped`]), the watch that carries one value to many
 //! readers ([`watch`]), the shutdown signal ([`shutdown`]), and blocking on a
@@ -9,7 +9,7 @@
 //! them through `rt` and do not reach for a runtime or `std::thread`
 //! directly. `http-ingest` owns its own socket I/O and its DNS helper.
 //!
-//! **Shutdown bounds (DEC-11).** Every blocking wait in a pipeline thread
+//! **Shutdown bounds (ADR-0036 §5).** Every blocking wait in a pipeline thread
 //! observes shutdown within a bound:
 //!
 //! | Wait | How shutdown ends it | Bound |
@@ -20,7 +20,7 @@
 //! | Waiting on another watch (backfill settle, anchor) or a channel | [`Shutdown::wait_on`] / [`Shutdown::recv`]: waited in slices of [`SHUTDOWN_SLICE`], checking the flag between slices | ≤ 50 ms |
 //! | Gridding one sweep | runs to completion; the flag is checked before the next chunk | one sweep |
 //!
-//! **A closed shutdown signal counts as shutdown (DEC-12).** If the
+//! **A closed shutdown signal counts as shutdown (ADR-0036 §5).** If the
 //! [`ShutdownTrigger`] is dropped without being triggered, every
 //! [`Shutdown`] reports [`Shutdown::is_set`] as `true`.
 
@@ -36,14 +36,14 @@ pub use shutdown::{shutdown, Shutdown, ShutdownTrigger};
 pub use thread::{spawn, spawn_scoped};
 pub use watch::{watch, Publisher, Reader, Wait};
 
-/// The stack every `rt` thread gets (DEC-4). This is Rust's default, and the
+/// The stack every `rt` thread gets (ADR-0036 §3). This is Rust's default, and the
 /// size gridding has always run with. A smaller stack would save no RSS,
 /// because untouched stack pages are never resident, and a stack overflow
 /// aborts the process instead of unwinding.
 pub const THREAD_STACK_BYTES: usize = 2 * 1024 * 1024;
 
 /// How long a wait on a second condition sleeps before it checks shutdown
-/// again (DEC-11). [`Shutdown::wait_on`] and [`Shutdown::recv`] use it.
+/// again (ADR-0036 §5). [`Shutdown::wait_on`] and [`Shutdown::recv`] use it.
 pub const SHUTDOWN_SLICE: Duration = Duration::from_millis(50);
 
 /// Timing helpers shared by the `rt` tests.

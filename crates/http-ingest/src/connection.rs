@@ -167,7 +167,7 @@ fn open_tcp(addrs: &[SocketAddr], deadline: Instant, abort: &AbortHandle) -> Res
 
 impl Connection<TlsStream> {
     /// DNS and TCP connect share one deadline (`Timeouts::connect`), and the
-    /// TLS handshake has its own (DEC-5).
+    /// TLS handshake has its own (ADR-0036 §7).
     pub(crate) fn connect(
         host: &'static str,
         resolver: &Resolver,
@@ -205,7 +205,7 @@ impl<S: Transport> Connection<S> {
     /// One request and its response. Each phase has one deadline, set when
     /// the phase starts, that bounds the whole phase rather than each read
     /// in it, so a peer dripping bytes cannot stretch it. The headers phase
-    /// starts before the request is written and covers the write (DEC-15):
+    /// starts before the request is written and covers the write (ADR-0036 §8):
     /// a write that cannot finish is `Timeout { phase: Headers }`, and is not
     /// retried, since part of the request may have been sent.
     pub(crate) fn round_trip(&mut self, request: &[u8], limits: &Limits, timeouts: &Timeouts) -> Attempt {
@@ -485,7 +485,7 @@ mod tests {
 
     /// Headers and body phases of 300 ms, against a peer that sends one byte
     /// every 100 ms: every single read is quick, so only a whole-phase
-    /// deadline catches it (M-10).
+    /// deadline catches it (ADR-0036 §8).
     fn drip_timeouts() -> ClientConfig {
         let mut cfg = short_timeouts();
         cfg.timeouts.response_headers = Duration::from_millis(300);

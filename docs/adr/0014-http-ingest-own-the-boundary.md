@@ -158,7 +158,7 @@ Any future need for one of these is a signal to reopen this ADR, not to grow the
 
 ## Erratum (added during implementation, 2026-07-29)
 
-The implementation plan (`docs/plans/0014-http-ingest-implementation.md`) carries several
+The implementation plan (`docs/archive/plans/0014-http-ingest-implementation.md`) carries several
 decisions made before or during implementation that this ADR's original text does not
 reflect. Recorded here so the ADR and the shipped code agree.
 
@@ -204,7 +204,7 @@ reflect. Recorded here so the ADR and the shipped code agree.
 8. **Item 6, above, is itself wrong about the chunks bucket and is superseded.** Item 6
    asserted the chunks bucket's key layout is `SITE/YYYY/MM/DD/...`. Direct inspection of
    the live bucket (2026-07-31, while measuring cold-start latency for
-   `docs/plans/dependency-inventory-remediation.md` W1) found the real layout is
+   `docs/archive/plans/dependency-inventory-remediation.md` W1) found the real layout is
    `SITE/<volume-sequence>/<timestamp>-<n>-<kind>`: an unpadded per-site volume counter as
    the first path segment, with the calendar timestamp embedded in the filename rather
    than the path. (2026-09-03: "monotonically increasing" here is itself wrong — the
@@ -264,3 +264,30 @@ reflect. Recorded here so the ADR and the shipped code agree.
     operator on an arbitrary network, possibly behind a TLS-inspecting middlebox — applies
     with more force to user-configured tile hosts than to two known S3 endpoints. Keeping
     `tls12` is now load-bearing for a second reason.
+
+## Erratum (added by ADR-0036, 2026-12-05)
+
+13. **The dependency table's `tokio` and `tokio-rustls` rows are replaced.**
+    [ADR-0036](0036-std-threads-no-async-runtime.md) removed the async runtime. TCP I/O is
+    blocking `std::net::TcpStream`, and TLS is the synchronous rustls API
+    (`rustls::ClientConnection` with `StreamOwned`), which needs no glue crate. The direct
+    dependencies are now `rustls`, `webpki-roots` and `bytes`. The `tls12` decision above
+    stands, and is now carried by the `rustls` feature alone.
+
+14. **The four timeouts are per-phase deadlines.** Each phase (connect, TLS, headers,
+    body) has one deadline computed when it starts, and each read or write is bounded by
+    the time left in it. The earlier implementation applied the headers and body timeouts
+    to each read, so a peer sending one byte at a time could hold a phase open. The
+    request write is inside the headers phase. DNS runs on a bounded helper thread inside
+    the connect deadline (ADR-0036 §7, §8).
+
+15. **`AbortHandle` and `Error::Aborted` are added.** A caller can end a client's request
+    in flight from another thread by shutting its socket down. The handle is std only;
+    the crate knows nothing about how the caller decides to stop (ADR-0036 §5). No
+    hostname enters the API.
+
+16. **One connect-and-retry rule, shared by every client.** The connect and
+    retry-once-on-a-reused-connection logic that `S3Client` held is a private
+    `session::Session`, which `S3Client` and `AwcClient` (ADR-0035) both wrap. There is
+    one copy of the rule. A session also refuses to dial, and never retries, once its
+    abort handle has fired.

@@ -3,8 +3,8 @@
 ## Status
 Accepted (2026-11-24)
 
-Part 1 of `design/usability-map-over-radar-and-backfill.md`. Amends FR-DR-3's
-compositing order and the Stage 5 colour rule (`docs/plans/stage-5-map-underlays.md`
+Decided 2026-11-23 together with launch backfill (ADR-0033), as a usability change after
+Stage 6a Part C. Amends FR-DR-3's compositing order and the Stage 5 colour rule (`docs/archive/plans/stage-5-map-underlays.md`
 §7, S5-W4) that the vector layers "sit *under* the radar image and must not compete
 with it". ADR-0025, ADR-0027 and ADR-0029 cite layer numbers that this renumbers; their
 text is corrected in place.

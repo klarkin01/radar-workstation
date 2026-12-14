@@ -1,4 +1,4 @@
-//! Bundled NEXRAD site list (S2-W3, FR-MU-3, FR-SS-1). A generated `const`
+//! Bundled NEXRAD site list (stage-2-make-the-application-exist.md S2-W3, FR-MU-3, FR-SS-1). A generated `const`
 //! table rather than a bundled JSON file parsed at startup — see the
 //! ADR-0006 erratum. Zero dependencies, zero startup parse failure mode,
 //! validated by the compiler at build time.

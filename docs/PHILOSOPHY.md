@@ -67,8 +67,8 @@ only at home. It must be approvable by IT and security administrators in those c
 This means minimal dependencies with auditable security posture, memory-safe implementation
 by construction, no undisclosed network connections, no telemetry, no elevated privileges,
 reproducible builds, and clear documentation of all data handling. The only network
-connections made are those the user explicitly initiates — radar data and map tiles, nothing
-else. Security is not added at the end. It is a constraint honored from the beginning.
+connections made are those the user explicitly enables; the complete list is in
+[`SECURITY.md`](../SECURITY.md). Security is not added at the end. It is a constraint honored from the beginning.
 
 ### 8. Open Source by Conviction, Not by Default
 

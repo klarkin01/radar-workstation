@@ -1,9 +1,9 @@
-// Map vector / site marker pass (S5-W4 §7, S5-W5 §8; over the radar since
+// Map vector / site marker pass (stage-5-map-underlays.md S5-W4 §7, S5-W5 §8; over the radar since
 // ADR-0032): a LineList in world (metre) coordinates, one draw per layer,
-// colour supplied by the uniform rather than a per-vertex attribute (S5-d —
+// colour supplied by the uniform rather than a per-vertex attribute (stage-5-map-underlays.md S5-d —
 // four constants are not worth doubling the vertex buffer's cost). The vertex transform is the same
 // three lines as reference.wgsl's; duplicated rather than shared through a
-// WGSL include mechanism that would exist for three lines (S5-d).
+// WGSL include mechanism that would exist for three lines (stage-5-map-underlays.md S5-d).
 
 struct View {
     center_m: vec2<f32>,

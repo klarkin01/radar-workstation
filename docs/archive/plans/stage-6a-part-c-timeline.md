@@ -4,8 +4,8 @@
 Phase 0 are done. The §6 windowed validation and the §11.3 VmHWM run are **not yet
 performed** (they need an operator at a display).
 **Date:** 2026-11-22
-**Parent:** `docs/plans/stage-6a-time-handling.md` §3 Part C (C1–C6), with the
-decisions `docs/plans/stage-6a-checkpoint.md` §5.2 requires (CK-20, CK-22 to CK-26).
+**Parent:** `docs/archive/plans/stage-6a-time-handling.md` §3 Part C (C1–C6), with the
+decisions `docs/archive/plans/stage-6a-checkpoint.md` §5.2 requires (CK-20, CK-22 to CK-26).
 This document is the executable form of Part C and nothing else.
 **Precondition:** Parts A and B are on the branch you are working on (`git log` shows
 `c83c049` and `343c44a`, or the merge of them). If they are not, stop and tell the

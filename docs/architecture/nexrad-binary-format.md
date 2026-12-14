@@ -120,6 +120,16 @@ Advancing through the stream:
 
 When `size_hw == 0`, the record is padding; advance by 2432 bytes and continue.
 
+### 4.1 Uncompressed archive volume files
+
+Assembled volume files from the archive bucket (for example
+`KABR20260626_000248_V06`) start with `AR2V` at offset 0 and the same 24-byte volume
+header (Section 3), followed by a flat stream of NEXRAD messages: fixed 2432-byte records
+except Message 31, which is variable length, as above. Besides Message 31 radials they
+carry type 32 messages that wrap BZ2-compressed sub-blocks internally. The archive path is
+not wired into the application in v1.0 (archive playback, Stage 6a D2–D4, is not built);
+the chunk stream is the only live source (ADR-0011).
+
 ---
 
 ## 5. Message Header (16 bytes, at record offset 12)
@@ -183,7 +193,7 @@ body** (i.e., relative to record offset 28).
 **Corrected 2026-07-31 (S1-W4d):** the `az_spacing` code meaning was previously stated
 backwards. Measured directly against consecutive `az_angle` values across full volumes
 from two independent sites/VCPs (KDOX VCP 35 in `downloads/KDOX_20260629_1811/`, and
-KTLH VCP 212 — see `docs/plans/stage-0-1-close-the-acquisition-path.md` S1-W4d): every
+KTLH VCP 212 — see `docs/archive/plans/stage-0-1-close-the-acquisition-path.md` S1-W4d): every
 elevation carrying code **1** measured a mean spacing of **0.500°** between consecutive
 radials (super-resolution), and every elevation carrying code **2** measured **1.000°**
 (standard resolution) — the reverse of what this table previously said. This also
@@ -203,7 +213,7 @@ measured angle at a whole multiple of the spacing instead (`229.0°, 229.5°, 23
 `compute::grid::azimuth_slot` (`crates/radar-workstation/src/compute/grid.rs`) uses:
 `slot = floor(az_angle / spacing)`, not `round(az_angle / spacing)` — the latter would
 have silently rotated every image this application ever draws by a quarter of a bin
-(§4.1's stated risk; see also `docs/plans/stage-3-compute-layer.md` §11's Risks table).
+(§4.1's stated risk; see also `docs/archive/plans/stage-3-compute-layer.md` §11's Risks table).
 Cross-checked visually, not just by this measurement alone: `utility/radar-viz --path
 grid` (grid → LUT → PNG) and `--path radial` (the pre-existing nearest-radial → PPI
 path, unaffected by this convention) render the same real KDOX sweep pixel-for-pixel
@@ -231,7 +241,7 @@ same volume's two SAILS/MRLE-inserted low-level cuts (repeated elevation angle
 **`elevation_number` never repeated**, only the elevation angle did. This confirms
 ADR-0012's late-data discard rule (keyed on elevation number) is safe as designed;
 see `crates/nexrad-decoder/tests/fixtures/ktlh_vcp212_sails_repeated_low_elevation.bin`
-and `docs/plans/stage-0-1-close-the-acquisition-path.md` §3 Risks.
+and `docs/archive/plans/stage-0-1-close-the-acquisition-path.md` §3 Risks.
 
 Code 3 (Start of Volume) is the only radial that carries a populated RVOL block
 with site metadata (lat/lon, VCP number). All other radials carry a null or absent
@@ -533,7 +543,7 @@ is unclear.
 
 Found in `-S` chunks. Layout confirmed by direct binary inspection of
 `downloads/KDOX_20260629_1801/20260629-180100-001-S` (S1-W2,
-`docs/plans/stage-0-1-close-the-acquisition-path.md`) and cross-checked against
+`docs/archive/plans/stage-0-1-close-the-acquisition-path.md`) and cross-checked against
 MetPy's `_nexrad.py` (`vcp_fmt` / `vcp_el_fmt` / `_decode_msg5`), which is treated as
 authoritative for this message the same way it was for Message 31.
 

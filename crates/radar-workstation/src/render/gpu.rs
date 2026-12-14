@@ -1,10 +1,10 @@
-//! GPU device, queue, and surface setup (S4-W1 §4.3; adapter selection
+//! GPU device, queue, and surface setup (stage-4-first-pixels.md S4-W1 §4.3; adapter selection
 //! ADR-0024). Modern wgpu creates a surface *safely* from an `Arc<Window>`
 //! that carries the raw-handle traits with a `'static` lifetime — there is
 //! no `unsafe` block anywhere in `render/` (NFR-SEC-5, BC-9).
 //!
 //! Adapter selection does **not** express a power preference (ADR-0024
-//! supersedes S4-a's `PowerPreference::LowPower`). It enumerates every
+//! supersedes stage-4-first-pixels.md S4-a's `PowerPreference::LowPower`). It enumerates every
 //! Vulkan/GL adapter, ranks them by which one drives a connected display
 //! ([`super::adapter`]), and then *verifies the prediction* by bringing a
 //! surface up on each candidate in order. The first that configures and
@@ -26,14 +26,14 @@ pub struct Gpu {
     pub surface: wgpu::Surface<'static>,
     pub config: wgpu::SurfaceConfiguration,
     /// Whether the chosen surface format is `*_UNORM_SRGB` — the LUT builder
-    /// (`render::radar`) needs this to decide sRGB→linear conversion (§6.4).
+    /// (`render::radar`) needs this to decide sRGB→linear conversion (stage-4-first-pixels.md §6.4).
     pub surface_is_srgb: bool,
     /// The device's real `max_texture_dimension_2d`. Grid uploads guard
-    /// against it (§4.3) rather than letting wgpu's validation panic on
+    /// against it (stage-4-first-pixels.md §4.3) rather than letting wgpu's validation panic on
     /// older GL hardware.
     pub max_texture_dimension: u32,
     /// The adapter that won selection and passed bring-up — its `backend`,
-    /// `name`, and `pci_address` are what §14 and the startup diagnostic
+    /// `name`, and `pci_address` are what stage-4-first-pixels.md §14 and the startup diagnostic
     /// line record, and what [`RenderError::PresentationLost`] names.
     pub adapter: AdapterFacts,
     /// Why this adapter was chosen — for the one-line startup diagnostic
@@ -56,12 +56,12 @@ pub enum RenderError {
     NoAdapter(String),
     /// An adapter was found but the device could not be created.
     Device(String),
-    /// Every ranked adapter failed the bring-up check (§4.3), or `RADAR_GPU`
+    /// Every ranked adapter failed the bring-up check (render-adapter-selection.md §4.3), or `RADAR_GPU`
     /// named an adapter that does not exist.
     NoPresentableAdapter { tried: Vec<String> },
     /// The surface stopped being presentable *after* a successful init —
     /// the signature of a wrong adapter choice on a hybrid-GPU system, where
-    /// the compositor rejects the swapchain dmabufs asynchronously (§4.4).
+    /// the compositor rejects the swapchain dmabufs asynchronously (render-adapter-selection.md §4.4).
     PresentationLost { adapter: String },
     /// The winit event loop itself failed to build or run. `--headless` is
     /// not the remedy for this.
@@ -177,7 +177,7 @@ impl Gpu {
             });
         }
 
-        // Verification by bring-up (§4.3): ranking predicts compositor
+        // Verification by bring-up (render-adapter-selection.md §4.3): ranking predicts compositor
         // behaviour, so it is checked, not trusted. Walk the candidates;
         // the first that requests a device, configures the surface without
         // a validation error, and yields one frame wins.
@@ -231,7 +231,7 @@ impl Gpu {
     ) -> Result<BroughtUp, String> {
         // downlevel_defaults so the GL fallback (older hardware) runs this
         // unchanged. Its max_texture_dimension_2d is 2048; the largest
-        // measured grid is 1832 gates — it fits, but §4.3's upload guard is
+        // measured grid is 1832 gates — it fits, but stage-4-first-pixels.md §4.3's upload guard is
         // mandatory, not defensive padding.
         let limits = wgpu::Limits::downlevel_defaults();
         let max_texture_dimension = limits.max_texture_dimension_2d;
@@ -302,7 +302,7 @@ impl Gpu {
     }
 
     /// Take the last uncaptured wgpu error, if any — the late-failure guard
-    /// (§4.4) checks this after a reconfigure.
+    /// (render-adapter-selection.md §4.4) checks this after a reconfigure.
     pub fn take_uncaptured_error(&self) -> Option<String> {
         self.uncaptured_error.lock().ok().and_then(|mut slot| slot.take())
     }

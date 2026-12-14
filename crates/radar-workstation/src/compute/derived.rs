@@ -1,7 +1,7 @@
-//! Volume-derived products (S3-W4 §7.3/§7.4): Echo Tops and VIL, computed
+//! Volume-derived products (stage-3-compute-layer.md S3-W4 §7.3/§7.4): Echo Tops and VIL, computed
 //! once a volume closes `Complete` from the reflectivity grids the compute
 //! task retained across it. Both adopt **the lowest-elevation reflectivity
-//! grid's geometry** (§7.2) — data-driven, no invented maximum range, and
+//! grid's geometry** (stage-3-compute-layer.md §7.2) — data-driven, no invented maximum range, and
 //! it puts the derived products on exactly the grid the operator is
 //! already looking at. The gate axis is reinterpreted as **ground** range
 //! rather than slant range — the one place in this codebase where the two
@@ -38,11 +38,11 @@ impl OutputGeometry {
 }
 
 /// One reflectivity grid per distinct tilt, ascending in angle (ADR-0031
-/// D-2/D-3): tilts are identified by commanded cut angle (`compute::cut`),
-/// and among the grids at one cut the D-3 rule picks — the full-range
+/// ADR-0031 §2 / §3): tilts are identified by commanded cut angle (`compute::cut`),
+/// and among the grids at one cut the ADR-0031 §3 rule picks — the full-range
 /// surveillance REF over a split cut's range-limited Doppler REF, the newest
 /// SAILS/MRLE re-closure among equal ranges. All of `ref_grids` belong to the
-/// one volume being derived, so the volume term of D-3's rank is a constant.
+/// one volume being derived, so the volume term of ADR-0031 §3's rank is a constant.
 fn distinct_tilts_ascending(ref_grids: &[Arc<SweepGrid>]) -> Vec<Arc<SweepGrid>> {
     const THIS_VOLUME: VolumeId = VolumeId { julian_date: 0, scan_time_ms: 0 };
     cut::distinct_cuts(ref_grids)

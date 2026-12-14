@@ -11,46 +11,6 @@ This is an inventory, not a plan. It records what exists, what does not, and the
 which the missing work should be taken up. It does not decide any open question, propose a
 design, or estimate effort in hours.
 
-> **Superseded for current state, 2026-09-02:** Stages 2, 3, 4, and 5 (items 6–22 below)
-> are complete — see `docs/plans/stage-2-make-the-application-exist.md` §12,
-> `docs/plans/stage-3-compute-layer.md` §15, `docs/plans/stage-4-first-pixels.md` §16, and
-> `docs/plans/stage-5-map-underlays.md` §18 for what was built and measured. Stage 4 put
-> the radar image on screen: a winit/wgpu/egui render loop (ADR-0022, ADR-0023) drawing
-> the selected gridded product in azimuthal-equidistant projection over range rings and a
-> site marker, with keyboard product/sweep switching, a cursor readout, a colour legend,
-> and a status bar. Stage 5 put the map underneath it: county, state/country, coastline,
-> and primary-road geometry (ADR-0025, ADR-0029), every other bundled site's marker and
-> declutter-selected city/site labels (ADR-0028), all baked into the binary with no
-> runtime parser and no network, plus `S3Client::new(bucket: Bucket)` from ADR-0026 §2.
-> `--headless` runs the Stage 2 loop. Tiles and placefiles (Stage 6, and tiles post-v1.0
-> per ADR-0027) remain unbuilt.
->
-> **Extended 2026-11-21, through Stage 6a Part B.** This roadmap gained a stage that §6
-> below does not list. **Stage 6a (time handling,
-> `docs/plans/stage-6a-time-handling.md`) runs *before* Stage 6 (placefiles)**, so the
-> placefile layer can be written against a timeline from the start. Part A
-> (`stage-6a-part-a-stale-data.md`) fixed the volume-sequence wrap bug and added the
-> scan-age readout. Part B (`stage-6a-part-b-retain-history.md`,
-> [ADR-0030](adr/0030-volume-history-retention.md)) added bounded volume history
-> retention. Part C (the timeline) is next. "Stage 6" in this document still means
-> placefiles. `docs/plans/stage-6a-checkpoint.md` is the current ordering of the work.
->
-> **Extended 2026-11-27, Stage 6 revised.** Stage 6a Parts C and D1 are complete.
-> **"Stage 6" no longer means placefiles**: they are deferred to post-v1.0
-> ([ADR-0034](adr/0034-placefiles-deferred.md)), and Stage 6 is surface observations
-> from METAR ([ADR-0035](adr/0035-surface-observations.md), `design/surface-obs.md`),
-> built. Item 23 below is superseded accordingly.
->
-> **Extended 2026-12-02.** The next work item is **removing tokio**, ahead of Stage 6a
-> D2–D4 and Stage 7: [`design/tokio-spike.md`](../design/tokio-spike.md) (why) and
-> [`design/tokio-removal-spike.md`](../design/tokio-removal-spike.md) (the work list).
-> `stage-6a-checkpoint.md` is no longer the ordering of the work.
->
-> This document's numbers (test counts, LOC, package counts,
-> open-question counts) reflect the `668b1ca` snapshot and are not re-audited here; each
-> plan's own Results section is the current source of truth for its stage, the same
-> relationship `dependency-inventory.md` has to its own remediation plan.
-
 ---
 
 ## 1. Executive summary
@@ -93,7 +53,7 @@ response framing, and a compile-time host allowlist.
 - `Client::list_prefix` (with `delimiter` support for `CommonPrefixes`) and
   `Client::get_object` — the only two operations S3 acquisition needs
 - Single keepalive connection, deliberately no pool; single idempotent retry, correctly
-  scoped to reused-connection-closed-before-response only ([lib.rs:70-88](../crates/http-ingest/src/lib.rs#L70-L88))
+  scoped to reused-connection-closed-before-response only ([lib.rs:70-88](../../crates/http-ingest/src/lib.rs#L70-L88))
 - Typed `Error` with a `Phase` discriminant; configurable `Limits` and `Timeouts`
 - 68 unit tests, including a 31-file fuzz corpus plus a seeded mutator that run on
   **stable `cargo test`**, not only under `cargo fuzz`
@@ -228,14 +188,14 @@ Six of the twelve open questions gate work that cannot sensibly start without th
 | **Q9** — velocity dealiasing | Compute layer, velocity product | Algorithmically the largest single unknown |
 | **Q17** — texture grid dimensions | Compute layer texture generation | Half-answerable today; standard-res geometry unmeasurable from current fixtures |
 | **Q11** — color table format | Compute layer color mapping, bundled defaults | GRLevelX-compatible is the strong preference |
-| ~~**Q15**~~ — shapefile parser on the startup path | Map overlay loading | **Resolved 2026-08-28** — build-time bake, no runtime parser ([ADR-0025](adr/0025-bundled-overlay-geometry.md)). Superseded ADR-0006's parser clause. |
-| ~~**Q16**~~ — HTTP client for tiles | The **entire** tile subsystem | **Resolved 2026-08-28** — one HTTP/1.1 engine, two policy crates ([ADR-0026](adr/0026-tile-http-boundary.md)). FR-DA-6 and FR-MU-4 lose their `[OPEN]` markers; `dependency-inventory.md` E-09 closed. |
-| ~~**Q18**~~ — tile image decoding | The tile subsystem, jointly with Q5 and Q7 | **Resolved 2026-08-28** — by deferring the subsystem, not by choosing a codec ([ADR-0027](adr/0027-tile-image-decoding.md)). v1.0 ships a vector-only basemap; the codec answer is recorded for when it returns. |
+| ~~**Q15**~~ — shapefile parser on the startup path | Map overlay loading | **Resolved 2026-08-28** — build-time bake, no runtime parser ([ADR-0025](../adr/0025-bundled-overlay-geometry.md)). Superseded ADR-0006's parser clause. |
+| ~~**Q16**~~ — HTTP client for tiles | The **entire** tile subsystem | **Resolved 2026-08-28** — one HTTP/1.1 engine, two policy crates ([ADR-0026](../adr/0026-tile-http-boundary.md)). FR-DA-6 and FR-MU-4 lose their `[OPEN]` markers; `dependency-inventory.md` E-09 closed. |
+| ~~**Q18**~~ — tile image decoding | The tile subsystem, jointly with Q5 and Q7 | **Resolved 2026-08-28** — by deferring the subsystem, not by choosing a codec ([ADR-0027](../adr/0027-tile-image-decoding.md)). v1.0 ships a vector-only basemap; the codec answer is recorded for when it returns. |
 | Q14 | Data-source failover | Secondary; the primary path works |
 | Q6 | Placefile scope | Answer before writing the parser |
 | ~~Q5, Q7~~ | Tile cache sharing and sizing | **Closed 2026-08-28 by deferral** — no tile cache in v1.0 (ADR-0027). Q5's general answer is BC-4's: instances never coordinate. |
-| ~~**Q19**~~ — city label source and bundle representation | Compositing layer 9 | **Resolved 2026-08-30** — Natural Earth 10m `populated_places`, provisional and known-sparse (19 labels in a KDOX 230 km PPI); a bundle label index + UTF-8 string table at format version 1; a screen-space declutter pass; drawn by egui at `Order::Background` ([ADR-0028](adr/0028-city-labels.md)). Adds FR-MU-7. |
-| ~~**Q20**~~ — TIGER Primary Roads simplification | Nothing hard; it gated no other work | **Resolved 2026-09-02** — Douglas–Peucker at ε = 30 m ([ADR-0029](adr/0029-primary-roads-simplification.md)). The layer measured **3,589,114 points, 8.0× the other three combined**, and the 700 km filter keeps 100% of it; unsimplified it is 57.29 MB of GPU buffers against a 128 MB target. At ε = 30 m it is smaller than the three layers it joins. |
+| ~~**Q19**~~ — city label source and bundle representation | Compositing layer 9 | **Resolved 2026-08-30** — Natural Earth 10m `populated_places`, provisional and known-sparse (19 labels in a KDOX 230 km PPI); a bundle label index + UTF-8 string table at format version 1; a screen-space declutter pass; drawn by egui at `Order::Background` ([ADR-0028](../adr/0028-city-labels.md)). Adds FR-MU-7. |
+| ~~**Q20**~~ — TIGER Primary Roads simplification | Nothing hard; it gated no other work | **Resolved 2026-09-02** — Douglas–Peucker at ε = 30 m ([ADR-0029](../adr/0029-primary-roads-simplification.md)). The layer measured **3,589,114 points, 8.0× the other three combined**, and the 700 km filter keeps 100% of it; unsimplified it is 57.29 MB of GPU buffers against a 128 MB target. At ε = 30 m it is smaller than the three layers it joins. |
 | Q12, Q13 | Distribution and minimum requirements | Answer before first release, not before |
 
 ---
@@ -277,7 +237,7 @@ half the requirements cannot be validated until something renders.
    remembering, and its must-not-crash-on-corrupt requirement is easier to satisfy when
    the config surface is still small.
 
-### Stage 3 — Compute layer (complete, `docs/plans/stage-3-compute-layer.md`)
+### Stage 3 — Compute layer (complete, `docs/archive/plans/stage-3-compute-layer.md`)
 10. **Answered Q8, Q9, Q11, Q17** as one batch (ADR-0020, ADR-0021) — they jointly
     define what the compute layer produces and in what format: a quantised R8 grid per
     (sweep, product) plus a 256-entry palette LUT, per-sweep native dimensions, no
@@ -306,7 +266,7 @@ half the requirements cannot be validated until something renders.
 this point is context around the radar image.*
 
 ### Stage 5 — Map underlays (overlay-only; no blocking questions remain) — **complete,
-see `docs/plans/stage-5-map-underlays.md` §18**
+see `docs/archive/plans/stage-5-map-underlays.md` §18**
 
 <!-- Q19 resolved 2026-08-30 (ADR-0028) — layer 9 now has a source, a bundle
 representation, and a renderer. Q20 resolved 2026-09-02 (ADR-0029) — it gated nothing,
@@ -317,16 +277,16 @@ after, so the tolerance is a generator constant from the start and not a re-bake
 20. **`S3Client::new(bucket: Bucket)`** — replace `Host::parse(&str)` with the
     two-variant enum inside the existing `http-ingest`, so no string reaches host
     selection and the radar path's host guarantee becomes compiler-checked. This is the
-    one part of [ADR-0026](adr/0026-tile-http-boundary.md) taken up now; the engine/policy
+    one part of [ADR-0026](../adr/0026-tile-http-boundary.md) taken up now; the engine/policy
     crate split is deferred with the tile subsystem, because its motivation was hosting
     `tile-fetch` (ADR-0027 §4). A few hours, no new crates.
-21. **~~Answer [Q19](open-questions.md)~~ (city labels, layer 9) — RESOLVED 2026-08-30,
-    [ADR-0028](adr/0028-city-labels.md).** Implement against that ADR: the label sections
+21. **~~Answer [Q19](../open-questions.md)~~ (city labels, layer 9) — RESOLVED 2026-08-30,
+    [ADR-0028](../adr/0028-city-labels.md).** Implement against that ADR: the label sections
     of the bundle format (ADR-0025 §3), the bake-time filter and rank normalisation, the
     screen-space declutter pass, and the egui draw. Must land before item 19's layer-9
     portion; item 19's layers 3–5 and 8 are independent of it.
-22. **~~Answer [Q20](open-questions.md)~~ (TIGER Primary Roads simplification) —
-    RESOLVED 2026-09-02, [ADR-0029](adr/0029-primary-roads-simplification.md).** The
+22. **~~Answer [Q20](../open-questions.md)~~ (TIGER Primary Roads simplification) —
+    RESOLVED 2026-09-02, [ADR-0029](../adr/0029-primary-roads-simplification.md).** The
     measurement was run ahead of the overlay code rather than after it, so ε = 30 m is a
     generator constant from the first bake and not a later re-bake. Implement against that
     ADR: Douglas–Peucker at 30 m applied to the primary-roads layer only, endpoints
@@ -357,7 +317,7 @@ of genuinely new architecture — is now the bulk of the work. -->
 
 *Tiles are no longer part of Stage 5.* Items 20–22 **of the pre-ADR-0027 sequence** —
 tile transport, the Q18 codec decision, and the tile subsystem with its LRU cache — are
-deferred to post-v1.0 by [ADR-0027](adr/0027-tile-image-decoding.md), which closes Q18,
+deferred to post-v1.0 by [ADR-0027](../adr/0027-tile-image-decoding.md), which closes Q18,
 Q5, and Q7. (Those numbers have since been reused by the current list above; the
 deferred items are identified by name, not by number.) v1.0's basemap is vector-only. ADR-0007 and ADR-0026 stand as written and
 unimplemented; ADR-0027 §2 records the codec answer, and the corpus its measurements were
@@ -368,7 +328,7 @@ taken against lives at `crates/radar-workstation/tests/fixtures/tiles/`.
     toggling, and fetch-failure tolerance (FR-PF-1…6).~~ Placefiles and Q6 are deferred to
     post-v1.0. In their place: surface observations from one fixed AWC host, an owned
     METAR decoder, a built-in station table with an operator override, and station plots
-    (FR-SO-1…6), built per `design/surface-obs.md`.
+    (FR-SO-1…6), built per ADR-0035.
 
 ### Stage 7 — Site switching and multi-instance
 24. **Runtime site change** (FR-DA-4, FR-SS-2, FR-SS-3) against the < 5 s target.

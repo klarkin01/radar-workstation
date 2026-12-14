@@ -1,4 +1,4 @@
-//! Tilt identity and the one grid-selection rule (ADR-0031 D-2, D-3).
+//! Tilt identity and the one grid-selection rule (ADR-0031 §2, §3).
 //!
 //! **Identity.** A tilt is its *commanded* cut angle (`SweepGrid::cut_deg`,
 //! from `assembly::cut_angle`), not its `elevation_number` — which names
@@ -7,7 +7,7 @@
 //! 0.1° from a neighbouring pattern's cut (VCP 31's 2.5° vs VCP 35's 2.4°).
 //! [`CutKey`] buckets the commanded angle to 0.01°.
 //!
-//! **Selection (D-3).** Among the grids at one `CutKey` that carry a
+//! **Selection (ADR-0031 §3).** Among the grids at one `CutKey` that carry a
 //! product, take the greatest `(range_extent_m, volume, elevation_number)`:
 //! the full-range surveillance REF over a split cut's range-limited Doppler
 //! REF, the newest SAILS/MRLE re-closure among equals, and the only VEL.
@@ -20,7 +20,7 @@ use std::sync::Arc;
 use crate::assembly::VolumeId;
 use crate::compute::{DisplayProduct, SweepGrid};
 
-/// A commanded cut angle in hundredths of a degree (ADR-0031 D-2).
+/// A commanded cut angle in hundredths of a degree (ADR-0031 §2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CutKey(pub i32);
 
@@ -40,7 +40,7 @@ pub fn range_extent_m(grid: &SweepGrid) -> u32 {
     grid.first_gate_m as u32 + grid.gate_count as u32 * grid.gate_width_m as u32
 }
 
-/// D-3: the grid for `product` at `cut` among `candidates`, each tagged with
+/// ADR-0031 §3: the grid for `product` at `cut` among `candidates`, each tagged with
 /// the volume it came from, or `None` if no candidate carries `product` at
 /// that cut. Nothing is ever substituted from another cut.
 pub fn best_at_cut<'a>(

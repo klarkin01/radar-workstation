@@ -1,5 +1,5 @@
-//! DNS for the dialler, bounded by the connect deadline (DEC-5 of
-//! `design/tokio-removal-plan.md`). `getaddrinfo` cannot be cancelled, so
+//! DNS for the dialler, bounded by the connect deadline (ADR-0036
+//! §7). `getaddrinfo` cannot be cancelled, so
 //! each lookup runs on a detached `http-dns` thread and the dialler waits for
 //! it only until its deadline. A lookup that outlives the deadline is not
 //! abandoned: the next dial waits on the same lookup instead of starting

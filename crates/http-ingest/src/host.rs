@@ -27,7 +27,7 @@ impl Bucket {
 }
 
 /// The Aviation Weather Center's API host — the one surface-observation
-/// destination (ADR-0035, design/surface-obs.md D-2). The bare host, not
+/// destination (ADR-0035 §1). The bare host, not
 /// `www.`: AWC asks API clients to connect "via HTTPS and not using www
 /// subdomain". A `&'static str` beside [`Bucket`] so the crate's complete
 /// destination set stays readable in this one file.

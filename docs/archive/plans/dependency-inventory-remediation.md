@@ -2,9 +2,9 @@
 
 **Status:** Implemented, 2026-07-31 (all work items W1–W8 landed in one session; see §9 Results)
 **Drafted:** 2026-07-30
-**Addresses:** `docs/dependency-inventory.md` findings E-01 … E-10, plus E-11 and E-12
+**Addresses:** `docs/archive/dependency-inventory.md` findings E-01 … E-10, plus E-11 and E-12
 (found during implementation — see §9.0 and §9.3)
-**Baseline commit:** `74a1065` (working tree: `.gitignore` modified, `docs/dependency-inventory.md` untracked)
+**Baseline commit:** `74a1065` (working tree: `.gitignore` modified, `docs/archive/dependency-inventory.md` untracked)
 **Toolchain:** rustc 1.95.0 / cargo 1.95.0, `x86_64-unknown-linux-gnu`
 
 This plan is written to be executed in a later session. It carries every decision
@@ -49,7 +49,7 @@ Found while reading `s3_poll.rs` for E-03. Recorded here because it changes what
 measurement means.
 
 `S3Poller::new` seeds `last_seen_key` from `current_hour_anchor`
-([s3_poll.rs:53](../../crates/radar-workstation/src/ingest/s3_poll.rs#L53)), which returns the
+([s3_poll.rs:53](../../../crates/radar-workstation/src/ingest/s3_poll.rs#L53)), which returns the
 bare **current-UTC-hour directory prefix** —
 `KDOX/2026/07/30/14/`. That prefix sorts before every real key in the hour, so the first
 `list_keys_after` returns **every chunk produced since the top of the hour**, and
@@ -99,7 +99,7 @@ Two facts confirmed while establishing the baseline, both feeding work items bel
   live and would catch a fresh clone's regenerated lockfile or a `git clean -X`. E-05
   confirmed.
 - `httparse` is still listed as a direct dependency in ADR-0014's Decision table
-  ([0014-http-ingest-own-the-boundary.md:47](../adr/0014-http-ingest-own-the-boundary.md#L47)).
+  ([0014-http-ingest-own-the-boundary.md:47](../../adr/0014-http-ingest-own-the-boundary.md#L47)).
   E-02 confirmed — and see W2 for why the finding needs widening.
 
 ---
@@ -228,7 +228,7 @@ local and the crate's shape is unchanged.
 Two things this must not lose:
 
 - **Batch atomicity.** Today it falls out of the first `?` before `last_seen_key` is
-  assigned ([s3_poll.rs:97-111](../../crates/radar-workstation/src/ingest/s3_poll.rs#L97-L111)).
+  assigned ([s3_poll.rs:97-111](../../../crates/radar-workstation/src/ingest/s3_poll.rs#L97-L111)).
   With concurrency it must be restored explicitly: collect all results, and advance
   `last_seen_key` only if every fetch succeeded. This is what the pre-ADR-0014 code did;
   ADR-0014 §7.2 removed the scaffolding. Reinstate it deliberately, with the comment
@@ -263,10 +263,10 @@ the wrong answer") applies identically, and with higher stakes, to three other p
 
 | Passage | Body says | Erratum says | Stakes |
 |---|---|---|---|
-| [:47](../adr/0014-http-ingest-own-the-boundary.md#L47) Decision table | `httparse` is a direct dependency | item 2: not taken | Low. The finding as filed. |
-| [:56](../adr/0014-http-ingest-own-the-boundary.md#L56) Decision | chunked responses "are rejected with a typed error rather than parsed" | item 1: chunked **is** supported; blanket rejection breaks the primary path | **High.** A reader implementing a second `ChunkSource` from the Decision text would build against a framing policy the code does not have. |
-| [:107](../adr/0014-http-ingest-own-the-boundary.md#L107) Implementation notes | `list_prefix(...) -> ListResponse` | item 3: returns `Bytes`, gains `start_after` | Medium. Wrong API signature in the authoritative section. |
-| [:111](../adr/0014-http-ingest-own-the-boundary.md#L111) Implementation notes | a `dev-server/` module, "rustls-fronted" | item 4: `src/test_server.rs`, plaintext | Low. |
+| [:47](../../adr/0014-http-ingest-own-the-boundary.md#L47) Decision table | `httparse` is a direct dependency | item 2: not taken | Low. The finding as filed. |
+| [:56](../../adr/0014-http-ingest-own-the-boundary.md#L56) Decision | chunked responses "are rejected with a typed error rather than parsed" | item 1: chunked **is** supported; blanket rejection breaks the primary path | **High.** A reader implementing a second `ChunkSource` from the Decision text would build against a framing policy the code does not have. |
+| [:107](../../adr/0014-http-ingest-own-the-boundary.md#L107) Implementation notes | `list_prefix(...) -> ListResponse` | item 3: returns `Bytes`, gains `start_after` | Medium. Wrong API signature in the authoritative section. |
+| [:111](../../adr/0014-http-ingest-own-the-boundary.md#L111) Implementation notes | a `dev-server/` module, "rustls-fronted" | item 4: `src/test_server.rs`, plaintext | Low. |
 
 **Approach:** correct the body text in place, each corrected passage carrying an inline
 `(see Erratum, item N)` pointer. Keep the Erratum section intact as the change log — it is
@@ -609,7 +609,7 @@ audit document.
 ### W8 — Defer E-07 and E-09 as tracked open questions
 
 Neither is resolved here (P-e). Both are recorded where the relevant subsystem's
-implementer will actually look, because `docs/dependency-inventory.md` is a point-in-time
+implementer will actually look, because `docs/archive/dependency-inventory.md` is a point-in-time
 audit and will age out.
 
 **Correction, made during implementation:** this section assumed Q14 was free. It is not
@@ -631,7 +631,7 @@ into a flat bundled format the app `mmap`s — removing `shapefile`, `dbase`, `t
 `geo` from the shipped binary, eliminating a class of startup panic, and helping the
 < 2 s first-render target. Resolving this means either accepting those dependencies under a
 recorded rationale or superseding ADR-0006's parser clause. **Blocks:** overlay loading
-implementation. Analysis: `docs/dependency-inventory.md` E-07.
+implementation. Analysis: `docs/archive/dependency-inventory.md` E-07.
 
 **Q15 — What HTTP client serves ADR-0007's tile providers?**
 ADR-0007 requires a user-supplied URL template against an **arbitrary** host, which in
@@ -644,7 +644,7 @@ or reintroduce a third-party client for tiles only. The inventory recommends the
 and rates the third worst. The answer determines whether `http-ingest`'s compile-time
 allowlist is a permanent asset or a temporary one, so it must be settled **before** any
 tile code is written, and recorded in its own ADR. **Blocks:** the entire tile subsystem.
-Analysis: `docs/dependency-inventory.md` E-09.
+Analysis: `docs/archive/dependency-inventory.md` E-09.
 
 Also update `CLAUDE.md`'s **Open Questions** section so Q14 and Q15 appear alongside
 Q8/Q9/Q11 under the subsystem that blocks on them.
@@ -720,7 +720,7 @@ baseline column as directional, not bit-for-bit reproducible.
 |---|---|---|
 | W1.2 | Four `#[ignore]`d timing tests exist; numbers and a verdict against the §W1.1 budget are written into this document's Results section. | **Done.** All four ran live against `KDOX`; see §9. |
 | W1.3 | Only if W1.2 failed: time to first complete volume inside 5 s; five original `s3_poll.rs` tests unmodified and green; new `anchor_before_newest_start` tests green offline; ADR-0014 amended if the fan-out shipped. | **Not triggered** — W1.2 passed with two orders of magnitude margin. The E-11 anchor fix (below) shipped regardless, since it was a correctness bug, not a latency remedy. |
-| — (E-11, unplanned) | A key-format bug found while building W1.2 — `current_hour_anchor` didn't match the real bucket layout — is fixed: `S3Poller` anchors on numeric volume-sequence folders via a new `delimiter` param on `http_ingest::Client::list_prefix`; offline tests for `cold_start_baseline`/`parse_volume_folder` pass; five original `s3_poll.rs` tests still pass (now updated for the new key format, since the old tests encoded the wrong layout too). | **Done.** See §9.0 and `docs/dependency-inventory.md` E-11. |
+| — (E-11, unplanned) | A key-format bug found while building W1.2 — `current_hour_anchor` didn't match the real bucket layout — is fixed: `S3Poller` anchors on numeric volume-sequence folders via a new `delimiter` param on `http_ingest::Client::list_prefix`; offline tests for `cold_start_baseline`/`parse_volume_folder` pass; five original `s3_poll.rs` tests still pass (now updated for the new key format, since the old tests encoded the wrong layout too). | **Done.** See §9.0 and `docs/archive/dependency-inventory.md` E-11. |
 | W2 | Every crate in ADR-0014's Decision table appears in `crates/http-ingest/Cargo.toml`, and vice versa. No body passage contradicts an erratum item. | **Done.** Table now lists `tokio`/`rustls`/`tokio-rustls`/`webpki-roots`/`bytes` — matches `Cargo.toml` exactly. Erratum gained items 8 (corrects item 6's chunks-bucket claim) and 9 (`delimiter` param). |
 | W3 | Bare build is 35 units; `CLAUDE.md` commands updated to `--workspace`. | **Done, different number.** Bare build is 44 units on this checkout's toolchain (see metrics footnote) — still a clean drop from the 56-unit `--workspace` build. `CLAUDE.md` updated. |
 | W4 | `git check-ignore --no-index Cargo.lock` empty; in-repo `rustc --version` is 1.95.0; `cargo deny check` clean; a panicking release build yields a symbolized backtrace. | **Done.** All four confirmed; `cargo deny check` also caught and (after an upgrade) resolved two real RUSTSEC advisories on `quick-xml` — see §9.3. |
@@ -813,7 +813,7 @@ Per direction during this session, it was fixed in place rather than only record
   79→90, 92→165, 195→268 in the 479 folders inspected) — the poller stalls waiting on it
   indefinitely. Same class of issue, same disposition: wants its own issue, not solved by
   drive-by.
-- `docs/dependency-inventory.md` gains finding **E-11** recording this. CLAUDE.md's
+- `docs/archive/dependency-inventory.md` gains finding **E-11** recording this. CLAUDE.md's
   NEXRAD Format Findings gains the confirmed chunk-bucket key layout so this assumption
   doesn't silently recur.
 
@@ -897,7 +897,7 @@ pass.
 
 ### 9.4 W6 external verification detail
 
-`docs/dependency-inventory.md` E-06 (fold into `crates/radar-viz`'s hand-rolled encoder,
+`docs/archive/dependency-inventory.md` E-06 (fold into `crates/radar-viz`'s hand-rolled encoder,
 work item W6) required proof the new encoder is pixel-correct against the `image`-based
 one it replaced, not merely self-consistent. Method: a disposable `git worktree` checked
 out at the pre-change commit (`74a1065`) built the old `radar-viz` unmodified; both binaries

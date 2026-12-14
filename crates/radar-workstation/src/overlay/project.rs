@@ -1,5 +1,5 @@
 //! Projecting the bundled geometry into the render loop's world frame
-//! (S5-c/S5-e, ADR-0025 §4). Pure: no GPU, no window. Called once, at
+//! (stage-5-map-underlays.md S5-c/S5-e, ADR-0025 §4). Pure: no GPU, no window. Called once, at
 //! renderer init, behind [`project`] — a plain function, so moving the call
 //! onto a worker thread later (Stage 7, once the site can change at
 //! runtime) touches only the call site, not this code.
@@ -10,17 +10,17 @@ use crate::sites::Site;
 
 use super::Bundle;
 
-/// The bundle's layer kind for city/site labels (§5.1's layer-kind table).
+/// The bundle's layer kind for city/site labels (stage-5-map-underlays.md §5.1's layer-kind table).
 /// It carries no parts of its own — its content is the label index, walked
 /// separately by [`Bundle::labels`].
 const LABEL_LAYER_KIND: u32 = 5;
-/// Geometry layer kinds this build knows how to draw (§5.1's table, kinds
+/// Geometry layer kinds this build knows how to draw (stage-5-map-underlays.md §5.1's table, kinds
 /// 1–4). Anything else is a future bundle format's addition; skip it with
-/// an event rather than treating it as an error (§5.2).
+/// an event rather than treating it as an error (stage-5-map-underlays.md §5.2).
 const KNOWN_GEOMETRY_KINDS: std::ops::RangeInclusive<u32> = 1..=4;
 
 /// One geometry layer's slice of [`Projected::indices`] — a line-list draw
-/// range, not a vertex range (S5-d: vertices are shared across every layer
+/// range, not a vertex range (stage-5-map-underlays.md S5-d: vertices are shared across every layer
 /// in one buffer; each layer only owns a contiguous run of index pairs).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedLayer {
@@ -29,7 +29,7 @@ pub struct ProjectedLayer {
 }
 
 /// One label candidate, already in world metres, ready to hand to
-/// `render::labels::select` (§9.1).
+/// `render::labels::select` (stage-5-map-underlays.md §9.1).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ProjectedLabel {
     pub world: [f32; 2],
@@ -222,7 +222,7 @@ mod tests {
         assert_eq!(kind2.index_range.start, kind2.index_range.end, "a degenerate part must emit no indices");
     }
 
-    /// §12.1: computes the buffer sizes from the *committed* bundle and
+    /// stage-5-map-underlays.md §12.1: computes the buffer sizes from the *committed* bundle and
     /// asserts they are under 16 MB — a margin over ADR-0029's measured
     /// 11.46 MB, not a re-derivation of it. Catches a bundle regenerated
     /// without the ε = 30 m primary-roads tolerance.

@@ -3,7 +3,7 @@
 ## Status
 Accepted (2026-08-28) — **implementation deferred to post-v1.0**, except the `Bucket`
 enum (below), which Stage 5 implemented 2026-09-02
-(`docs/plans/stage-5-map-underlays.md` §11): `Client` renamed `S3Client` inside
+(`docs/archive/plans/stage-5-map-underlays.md` §11): `Client` renamed `S3Client` inside
 `http-ingest`, `S3Client::new`/`with_config` take `Bucket` (not a hostname) and are
 infallible, and `host.rs`'s `Host::parse`/`ALLOWED_HOSTS` and their ten unit tests are
 deleted — the host-allowlist property moved from "checked at runtime" to

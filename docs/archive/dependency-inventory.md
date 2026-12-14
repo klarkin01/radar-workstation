@@ -10,22 +10,6 @@ Finding IDs in this document use the `E-` namespace. The previous audit (against
 `f512ea8`, cited in ADR-0014) used `D-`; cross-references to those IDs are preserved
 so the ADR trail stays navigable.
 
-> **Superseded — point-in-time audit (2026-07-30).** This document assesses the tree at
-> `74a1065` (2026-07-29). Findings E-01…E-10 describe the **pre-remediation** tree and are
-> retained as the audit trail, not as current state. The remediation that closed most of
-> them is `docs/plans/dependency-inventory-remediation.md`; its §9 Results is the
-> authoritative account of the current dependency posture. Findings E-11 and E-12 were
-> appended 2026-07-31, after that remediation, and are the only content here written
-> against the post-remediation tree.
-
-> **Recorded 2026-11-27 — surface observations (ADR-0035): no dependency change.**
-> Checked, not assumed: `Cargo.lock` and every `Cargo.toml` are unchanged by
-> `design/surface-obs.md`. The METAR decoder, station parser and store are first-party;
-> the AWC client is a second wrapper over `http-ingest`'s existing engine; plain-text
-> METAR needs no JSON, gzip or image crate. The station-table generator
-> (`utility/obs-stations/generate.py`) uses only the Python standard library and is never
-> part of the build.
-
 ---
 
 ## 1. Executive summary
@@ -367,7 +351,7 @@ stable, and the nightly fuzzer is an amplifier rather than the only line of defe
 ### E-11 — `S3Poller`'s cold-start anchor targeted a key layout the bucket doesn't use `high — correctness, found and fixed 2026-07-31`
 
 Not in this audit's original scope; found while building the W1 timing harness in
-`docs/plans/dependency-inventory-remediation.md` and fixed in the same session (see that
+`docs/archive/plans/dependency-inventory-remediation.md` and fixed in the same session (see that
 plan's §9 Results for the full account). Recorded here because it is more severe than
 anything else in this document — a correctness bug on the primary data-acquisition path,
 not a hygiene or dependency-shape issue.
@@ -394,7 +378,7 @@ doesn't recur.
 ### E-12 — `quick-xml 0.37.5` carried a live RUSTSEC advisory pair, on the untrusted-XML path `high — found and fixed 2026-07-31`
 
 Also not in this audit's original scope; found because W4/W5 of
-`docs/plans/dependency-inventory-remediation.md` wired up `cargo deny check` for the first
+`docs/archive/plans/dependency-inventory-remediation.md` wired up `cargo deny check` for the first
 time and it flagged something real on its first run. RUSTSEC-2026-0194 (quadratic-time
 duplicate-attribute check in `BytesStart::attributes()`) and RUSTSEC-2026-0195 (unbounded
 allocation in `NsReader`'s namespace resolution) both apply to `quick-xml 0.37.5`, which
@@ -414,7 +398,7 @@ account) — but is otherwise inert. Confirmed live against S3 both before and a
 
 ### E-09 — the client cannot serve ADR-0007 `medium — architectural, plan now`
 
-**Closed 2026-08-28 by [ADR-0026](adr/0026-tile-http-boundary.md)**, which resolves Q16.
+**Closed 2026-08-28 by [ADR-0026](../adr/0026-tile-http-boundary.md)**, which resolves Q16.
 The finding was correct and the recommendation below (option 2, a second client crate) was
 not taken. Option 2's *goal* — a tile path structurally unable to affect the radar path —
 is exactly what shipped; its *mechanism* was rejected, because a second client means a

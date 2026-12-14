@@ -85,7 +85,7 @@ impl DisplayProduct {
         self.source_moment().is_none()
     }
 
-    /// Inverse of the [`std::fmt::Display`] impl (S4-W7 §10): parses the
+    /// Inverse of the [`std::fmt::Display`] impl (stage-4-first-pixels.md S4-W7 §10): parses the
     /// user-facing short name back to a product. Round-trips over
     /// [`Self::ALL`] — the `config` `view.product` key and any future
     /// CLI/flag use this rather than inventing a second name set, which
@@ -115,7 +115,7 @@ pub enum StateUpdate {
     SweepGridded {
         elevation_number: u8,
         elevation_deg: f32,
-        /// Commanded cut angle (ADR-0031 D-2), from `AssemblyEvent::SweepClosed`.
+        /// Commanded cut angle (ADR-0031 §2), from `AssemblyEvent::SweepClosed`.
         cut_deg: f32,
         volume: VolumeId,
         vcp_number: u16,
@@ -139,13 +139,13 @@ pub enum StateUpdate {
 
 /// No VCP flown by WSR-88D approaches this many elevation cuts; a retained
 /// set larger than this means a volume is stuck open and must not be
-/// allowed to grow without bound (S3-W2 §5.4).
+/// allowed to grow without bound (stage-3-compute-layer.md S3-W2 §5.4).
 const RETAINED_ELEVATION_CAP: usize = 40;
 
 /// Reflectivity grids retained across an accumulating volume, one per
 /// closed elevation, in closure order — needed to derive Echo Tops/VIL at
-/// volume close (§7.2) and free to hold because `AppState` already owns the
-/// same allocations (`Arc` clones only). Bounded per §5.4: a volume that
+/// volume close (stage-3-compute-layer.md §7.2) and free to hold because `AppState` already owns the
+/// same allocations (`Arc` clones only). Bounded per stage-3-compute-layer.md §5.4: a volume that
 /// never closes must not turn this into a slow leak.
 pub(crate) struct RetainedTilts {
     tilts: Vec<Arc<SweepGrid>>,
@@ -188,7 +188,7 @@ impl RetainedTilts {
 /// Gridding runs inline on the caller's thread, one sweep at a time — the
 /// unit's own thread, so it delays nothing but that unit's next chunk, and
 /// at most one grid job per unit runs at once. That bound is what keeps the
-/// "no rayon yet" decision (§3.6) honest. A panic here unwinds the whole
+/// "no rayon yet" decision (ADR-0005 erratum) honest. A panic here unwinds the whole
 /// unit, which `pipeline::supervise` restarts: the same recovery path as a
 /// panic anywhere else in the chain, not a new failure mode.
 pub(crate) fn handle_event(event: AssemblyEvent, state: &AppState, retained: &mut RetainedTilts) -> Vec<StateUpdate> {

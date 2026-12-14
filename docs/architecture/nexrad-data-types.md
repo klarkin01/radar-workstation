@@ -61,8 +61,8 @@ incoming radial data:
 
 **Latency:** Near-zero. Available within seconds of scan initiation.
 
-**Role in this application:** Volume context establishment. The decoder reads the `-S`
-chunk first to initialize a `VolumeContext` — the VCP, calibration constants, and site
+**Role in this application:** Volume context establishment. The decoder parses the
+`-S` chunk's messages, and the volume assembler builds a `VolumeContext` from them — the VCP, calibration constants, and site
 parameters that apply to all subsequent radial data in this volume. Messages 2, 3, and
 5 are operationally current; Messages 15 and 18 are effectively static reference data.
 
@@ -118,25 +118,26 @@ stream as with intermediate chunks.
 
 ## Implications for the Data Pipeline
 
-The chunk stream imposes a natural state machine on the data pipeline:
+The chunk stream imposes a state machine on the data pipeline. It is specified in
+[ADR-0012](../adr/0012-volume-assembly-state-machine.md); in outline:
 
 ```
 IDLE
   │  ← -S chunk arrives
   ▼
-AWAITING_DATA (VolumeContext initialized)
+AWAITING_DATA (VolumeContext initialized by the assembler)
   │  ← -I chunks arrive continuously
   ▼
-ACCUMULATING (radials added to VolumeScan per chunk)
-  │  ← sweep completes (radial status = End of Elevation)
-  ├─► signal compute layer: render this sweep
-  │  ← -E chunk arrives
-  ▼
-COMPLETE (VolumeScan finalized, full render triggered)
+ACCUMULATING (radials added per sweep; each sweep closes on End of Elevation or a new
+  │           elevation number, and is handed to the compute layer)
   │
-  ▼
-IDLE (await next -S chunk)
+  ├─ -E chunk arrives → VolumeScan Complete → IDLE
+  ├─ new -S before -E → VolumeScan Superseded → AWAITING_DATA
+  └─ watchdog timeout → VolumeScan TimedOut → IDLE
 ```
+
+The completion status (`Complete`, `Superseded`, `TimedOut`, or `InProgress` while
+open) is a field of the closed `VolumeScan`, not a state of the machine.
 
 The pipeline must handle missing chunks gracefully — a dropped `-I` chunk should result
 in a gap in azimuthal coverage for that sweep, not a stalled or crashed pipeline. The

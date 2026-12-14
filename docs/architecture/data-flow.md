@@ -8,16 +8,16 @@ principles governing these design choices, see [PHILOSOPHY.md](../PHILOSOPHY.md)
 
 ## Overview
 
-Data flows in one direction. External sources are fetched asynchronously by the data
-pipeline, decoded and computed by the compute layer, written into shared application
-state, and read by the render loop. Nothing flows backward. The render loop never
+Data flows in one direction. External sources are fetched by the data pipeline's
+threads, decoded and computed by the compute layer on those same threads, written into
+shared application state, and read by the render loop. Nothing flows backward. The render loop never
 initiates a fetch. The data pipeline never touches the renderer.
 
 ```
 External Sources
       │
       ▼
- Data Pipeline (tokio)
+ Data Pipeline (rw-live, rw-backfill / rw-bf-chain, rw-obs)
       │
       ├── NEXRAD Volume Scans
       │         │
@@ -25,32 +25,17 @@ External Sources
       │   NEXRAD Decoder
       │         │
       │         ▼
-      │   Compute Layer (rayon)
+      │   Compute Layer (same thread)
       │         │
       │         ▼
       └──────► Shared App State (Arc<AppState>)
                     │
                     ▼
-              Render Loop (wgpu)
+              Render Loop (main thread: wgpu + egui)
                     │
                     ▼
                Display
 ```
-
-> **Implementation status:** Stage 3 complete. The chunk ingest layer (fetch + BZ2
-> decompression), the NEXRAD decoder, the volume assembly state machine (ADR-0012),
-> the compute layer (gridding, colour tables, Echo Tops/VIL — ADR-0020, ADR-0021),
-> shared application state (ADR-0018), the runtime/supervision skeleton, and
-> configuration persistence (ADR-0019) are implemented and tested
-> (`crates/radar-workstation`, `crates/nexrad-decoder`) — see
-> `crates/radar-workstation/src/{assembly,compute,state,pipeline.rs,config}`. `main.rs`
-> runs the full poller → assembly → compute → applier quartet end to end, through
-> `AppState`, today. **Stage 4 (2026-08-28):** the render loop described below is
-> implemented (`crates/radar-workstation/src/render/`, ADR-0022/ADR-0023). It reads
-> `AppState` once per frame through `snapshot()`, holds no lock, and owns view state
-> (`render::ViewState`) outright — never writing back. The map layers landed in Stage 5;
-> surface observations (layer 7, ADR-0035) replace placefiles, which are deferred
-> (ADR-0034); the tile layer is deferred out of v1.0 (ADR-0027).
 
 ---
 
@@ -74,25 +59,9 @@ External Sources
   (intermediate), `-E` (end), each BZ2-compressed after a short envelope header. See
   [nexrad-binary-format.md](nexrad-binary-format.md) and ADR-0011/ADR-0012.
 
-### Map Imagery Tiles — Background Terrain/Satellite
+### Map Imagery Tiles
 
-**Deferred to post-v1.0 ([ADR-0027](../adr/0027-tile-image-decoding.md)).** No
-tile-fetching code exists and none is stubbed; v1.0 ships a vector-only basemap and
-compositing layer 2 is unpopulated. The design below stands as written for when the
-subsystem returns — it is recorded, not implemented.
-
-- **Source:** Pluggable XYZ tile provider (USGS National Map by default)
-- **Access:** Public, no authentication. `TileClient` sends no `Authorization` header
-  and no API key — enforced in code, not assumed of the default provider (ADR-0026)
-- **Protocol:** HTTPS only, HTTP/1.1, no redirects ever, `ETag`/`If-None-Match` for
-  revalidation. Transport is `crates/tile-fetch` over the `http-ingest` engine (ADR-0026)
-- **Format:** standard XYZ/TMS scheme. Both JPEG and PNG must be decoded — format is a
-  **per-tile** property, not a per-provider one: four of five USGS services serve both
-  from one URL template (measured 2026-08-28, ADR-0027 Measurement 1), so dispatch is on
-  magic bytes, never `Content-Type`. Q18 is closed: take `png` + `jpeg-decoder`, gate on
-  declared dimensions at the header before allocating, and contain panics with
-  `catch_unwind` on `spawn_blocking` (ADR-0027 §2)
-- **Caching:** Tiles written to on-disk LRU cache on first fetch
+Deferred to post-v1.0 ([ADR-0027](../adr/0027-tile-image-decoding.md)).
 
 ### Surface Observations — METAR (ADR-0035)
 - **Source:** NOAA/NWS Aviation Weather Center, `https://aviationweather.gov/api/data/metar`
@@ -108,13 +77,76 @@ subsystem returns — it is recorded, not implemented.
 
 ---
 
-## Data Pipeline (tokio)
+## Threads
 
-The data pipeline runs entirely within the tokio async runtime. Each data source is
-an independent async task. Tasks do not block each other. The render loop is never
-aware of or blocked by pipeline activity.
+The data pipeline is a small, fixed set of named std threads, with no async runtime
+([ADR-0036](../adr/0036-std-threads-no-async-runtime.md)). Every concurrency primitive
+(threads, the `Watch`, shutdown, `block_on`) is defined in `rt`
+(`crates/radar-workstation/src/rt/`), and `pipeline/` composes them.
 
-### NEXRAD Polling Task
+```
+main  (winit event loop + wgpu + egui, or headless::run)
+ │   reads AppState::snapshot() once per frame; blocks on nothing
+ │
+ ├─ rw-stdin      headless only: waits for stdin EOF
+ ├─ rw-live       supervise { S3Poller::run(sink = Chain(Live)) }            always
+ │                  poll · fetch · decompress · decode · assemble · grid · apply
+ ├─ rw-backfill   anchor wait, then supervise { backfill::fetch }            launch only, if history.backfill
+ │   └─ rw-bf-chain   (scoped) run_chain → Chain(Backfill), fed by sync_channel(32)
+ └─ rw-obs        supervise { obs::task::run }                               if obs.enabled, windowed only
+
+ http-dns         detached, at most one per client, only while a DNS lookup is in flight
+```
+
+`rw-live` hands the cold start's folder listing and anchor to `rw-backfill` once, through
+an `AnchorSlot` (a `Watch`, first publish wins). Every thread writes to `AppState` with
+short write locks; only `main` reads it.
+
+Four properties hold by construction:
+
+- **One live unit is one thread.** The poller calls the chain directly as its
+  `ChunkSink` (`pipeline/chain.rs`), so it cannot poll again until the last chunk has been
+  decoded, gridded and applied. Backpressure is structural, not configured.
+- **Supervision restarts the whole unit from `Idle`.** `supervise` runs in place on the
+  unit's thread, with `catch_unwind` and a backoff of 1 s doubling to 30 s, reset after 5
+  clean minutes. It rebuilds the `S3Poller`, `VolumeAssembler` and `S3Client` together,
+  which gives ADR-0012's "costs at most one volume" recovery. Backfill's chain thread is
+  scoped to its attempt, so it is joined, and its panic re-raised, before a restart.
+- **Every blocking wait is bounded on shutdown.** Sleeps end at once, sockets are aborted
+  through `AbortHandle`, DNS and connect take at most 5 s, and waits on a watch or a
+  channel take at most 50 ms. The table is in `rt/mod.rs` and ADR-0036 §5.
+- **The render loop owns the main thread.** `rt::block_on` is used only for wgpu's async
+  adapter and device requests at start-up.
+
+### The live path, one chunk
+
+```
+rw-live: S3Poller                                          chunks bucket
+  every poll_interval (deadline-based, start to start):
+    ListObjectsV2 SITE/<seq>/ start-after=<last key>  ───►
+    for each new key, in order:
+      GET key  ───►  chunk bytes
+      sink.chunk(envelope)            (same thread: Chain)
+        decompress (BZ2)
+        nexrad-decoder: parse_radial_stream / parse_metadata_stream
+        VolumeAssembler: on_chunk / on_start_chunk  →  SweepClosed / VolumeClosed
+        compute::handle_event  →  StateUpdate[]  (grid, or Echo Tops/VIL at close)
+        AppState::apply_event_from(update, Live)  (one short write lock)
+      last key := key
+    sink.idle(now)  →  assembly watchdog tick
+main: AppState::snapshot()  →  owned StateSnapshot, each redraw
+```
+
+### Shutdown
+
+The window closes, or stdin reaches EOF in headless mode. `main` calls
+`Pipeline::shutdown()`, which sets the shutdown watch, aborts every `AbortHandle` (a
+blocked socket read returns at once) and joins every thread. Errors seen during shutdown
+are not reported as faults. The config save then writes only the keys that changed. A
+dropped `ShutdownTrigger` also counts as shutdown, and `Pipeline`'s `Drop` triggers and
+aborts without joining, so an early return cannot leave a thread polling.
+
+### NEXRAD Polling (`rw-live`)
 
 The chunk bucket keys objects as `SITE/<volume-sequence>/<timestamp>-<n>-<kind>`, where
 `<volume-sequence>` is an unpadded per-site **cyclic counter over 1–999** — it rolls
@@ -135,16 +167,18 @@ authoritative implementation.
 3. Each poll, list the single volume-sequence directory `target` via ListObjectsV2, using
    start-after within that directory only — fixed-width <timestamp>-<n>-<kind> filenames
    make lexical order chronological there
-4. Classify each new key by its -S / -I / -E suffix and fetch chunk bodies sequentially
-   (ADR-0014: the client holds one keepalive connection, no connection pool)
+4. Classify each new key by its -S / -I / -E suffix and fetch chunk bodies one after
+   another (ADR-0014: the client holds one keepalive connection, no connection pool).
+   Each chunk is handed on as soon as its GET returns, and the key cursor moves past it
+   once it is fed, so a failure resumes at the failed key (ADR-0033 §9.2)
 5. Decompress each chunk (strip the volume header for -S; BZ2-decompress the block(s))
 6. Hand the decompressed message stream to the NEXRAD decoder (see below)
 7. Feed the decoded radials to the volume assembly state machine (ADR-0012), which
-   accumulates them into the in-progress VolumeScan and signals the compute layer as
-   each sweep closes
+   accumulates them into the in-progress VolumeScan and grids each sweep as it closes
 8. On seeing an -E chunk, advance `target` to the next volume-sequence directory
    (successor function, rolls 999 → 1) for the following poll
-9. Sleep for the configured polling interval (implementation default: 5 seconds)
+9. Wait until the previous poll's start plus the polling interval (default 5 seconds);
+   a late poll runs once and re-bases, never bursts (ADR-0036 §9)
 10. Repeat from step 3
 ```
 
@@ -161,32 +195,30 @@ volume (past a longer, ~5 minute threshold) is abandoned and the poller advances
 next one, leaving the assembly layer's own watchdog to mark that volume `TimedOut`. See
 `S3Poller::apply_recovery` / `next_target` in `s3_poll.rs`.
 
-**Observable poller health (S1-W3b):** `S3Poller::status()` returns a `watch::Receiver`
-publishing `IngestState` (`Polling` / `Retrying{attempts}` / `Stalled` /
-`ReAnchoring`), the last success time, and a typed `IngestErrorKind` — the seam a status
-bar attaches to for FR-DA-5 once shared application state exists to read it from.
+**Observable poller health (S1-W3b):** the poller publishes `IngestStatus` through an
+`rt::Publisher` (`Polling` / `Retrying{attempts}` / `Stalled` / `ReAnchoring`), the last
+success time, and a typed `IngestErrorKind`. `AppState::snapshot()` reads it through the
+matching `rt::Reader`, and the status bar shows it (FR-DA-5).
 
-On site change, the current polling task is cancelled and a new one is spawned for
-the new site. The shared state is cleared and the display resets to the new site's
-most recent available data.
+### Launch Backfill (ADR-0033)
 
-### Launch Backfill Task (ADR-0033)
-
-**Implemented and tested.** See `crates/radar-workstation/src/ingest/backfill.rs` and
-`pipeline::run_backfill`.
+See `crates/radar-workstation/src/ingest/backfill.rs` and `pipeline::run_backfill`.
 
 ```
 1. Wait for the live poller's first successful poll; it hands over its cold-start
    folder listing and anchor once, through an AnchorSlot (the bucket is listed once)
 2. backfill_targets: walk back from the anchor with VolumeSeq::pred (wrap-aware), up to
    history.frames − 1 listed volumes, newest first, skipping absent sequence numbers
-3. For each target: list and fetch the whole volume directory on backfill's OWN
-   S3Client (a second connection to the same bucket), retrying up to 3 times
-4. Wait for the previous volume to close in the ring, then ask the ring for room
-   (FrameRing::has_room_behind); stop if there is none
-5. Feed the chunks in key order through backfill's own assembly -> compute -> applier
-   chain (pipeline::run_chain, Origin::Backfill); the ring inserts the frame behind the
-   live head (FrameRing::behind_mut), never displacing it
+3. For each target: list the volume directory on backfill's OWN S3Client (a second
+   connection to the same bucket), then fetch its chunks one by one, retrying a failed
+   request up to 3 times
+4. Admit the volume once the previous one has closed in the ring (waiting at most 30 s)
+   and the ring has room (FrameRing::has_room_behind); stop if there is none. Chunks
+   fetched before admission are held and sent in order on admission (ADR-0033 §9.4)
+5. Send each chunk of an admitted volume, in key order, to rw-bf-chain, which runs
+   backfill's own assembly -> compute -> apply chain (pipeline::run_chain,
+   Origin::Backfill); the ring inserts the frame behind the live head
+   (FrameRing::behind_mut), never displacing it
 6. Stop on N volumes, an exhausted listing, a full ring, a failed volume, or shutdown,
    and report it once as Event::BackfillFinished
 ```
@@ -197,7 +229,7 @@ removes it. Progress is published as `IngestStatus::backfill` and shown as
 
 ### Volume Assembly (ADR-0012)
 
-**Implemented and tested** — `crates/radar-workstation/src/assembly/`. The chunk stream
+`crates/radar-workstation/src/assembly/`. The chunk stream
 offers no atomic "volume complete" guarantee, so an explicit state machine tracks
 assembly: `Idle → AwaitingData → Accumulating`. Each sweep closes independently as its
 end-of-elevation signal arrives (or is inferred from the next elevation number), and the
@@ -205,54 +237,33 @@ volume itself closes on `-E` receipt, on the next `-S` arriving early (`Supersed
 on a watchdog timeout (`TimedOut`). `VolumeScan` carries this completion status
 explicitly so downstream layers can indicate incomplete data without withholding it — a
 visible gap is preferable to silently modifying data already rendered. `VolumeAssembler`
-is a pure, synchronous core (no async, no I/O, no clock access — `now` is a parameter),
-with a thin `assembly::run` wrapper driving it from a chunk channel and a watchdog timer.
+is a pure, synchronous core (no I/O, no clock access — `now` is a parameter). The
+pipeline chain drives it chunk by chunk and calls its watchdog tick between chunks and
+on idle polls (`pipeline/chain.rs`).
 Message 5 (VCP definition) is decoded and wired into the assembler's `VolumeContext`,
 falling back to the RVOL block on whichever radial carries one when a `-S` chunk was
 missed or unreadable. See ADR-0012 for the full state machine, per-chunk-type
 missing-data handling, and the rationale against a late-data waiting window; see
-`docs/plans/stage-0-1-close-the-acquisition-path.md` for the measured 1.5s wall-clock
+`docs/archive/plans/stage-0-1-close-the-acquisition-path.md` for the measured 1.5s wall-clock
 time from poller start to first `SweepClosed` (against FR-DA-3's 30-60s target).
-
-### Tile Fetching Task
-
-**Post-v1.0** — deferred with the subsystem (ADR-0027). Recorded, not implemented.
-
-```
-1. Render loop signals required tile coordinates (z/x/y) not present in cache
-2. Tile task receives coordinates via channel
-3. Check disk cache — if present and fresh, load from disk and deliver
-4. If not cached, fetch from configured tile provider URL
-5. Write fetched tile to disk cache
-6. Deliver tile texture to render state
-```
-
-Tile fetching is fire-and-forget from the render loop's perspective. Missing tiles
-render as transparent until delivered. The display never waits on a tile fetch.
-
-Step 4 runs on N independent `TileClient`s (N = 4 by default), each owning one engine
-owning one connection — concurrency comes from task count, not from a connection pool,
-which preserves ADR-0014's "no pool" decision literally. A tile failure produces a
-missing tile and a status-bar line and nothing else: no shared connection state, no
-shared error values, and no shared task supervision with the radar path (ADR-0026).
 
 ### Surface Observation Task (`obs::task`, ADR-0035)
 
-Spawned by `Pipeline::spawn_obs` only on the windowed path and only when
-`obs.enabled = true`; supervised as its own unit (`TaskKind::Obs`).
+Runs on `rw-obs`, spawned by `Pipeline::spawn_obs` only on the windowed path and only
+when `obs.enabled = true`; supervised as its own unit (`TaskKind::Obs`).
 
 ```
-1. On spawn_blocking: load the station table (built-in ⊕ operator file), place every
+1. Load the station table (built-in ⊕ operator file), place every
    station within 460 km of the site (world position, local north). None in range → stop,
    never fetch.
 2. AppState::apply_obs(Stations)
 3. For each batch of 40 ids, one after another on one AwcClient connection, 1 s apart:
    GET /api/data/metar?ids=…&format=raw&hours=N. A response of ≥ 400 lines may be
    truncated (AWC's cap is silent): halve the batch and fetch each half once.
-4. On spawn_blocking: obs::metar::decode every line
+4. obs::metar::decode every line, on the same thread
 5. AppState::apply_obs(Reports | Unchanged | Failed) — one short write lock on the obs
    lock, never the radar lock
-6. Sleep 5 minutes (racing shutdown) and repeat with hours=1
+6. Sleep 5 minutes (ended at once by shutdown) and repeat with hours=1
 ```
 
 ---
@@ -273,15 +284,19 @@ decompression.
 A `VolumeScan` struct containing:
 - Site identifier and metadata (lat/lon, elevation, scan time)
 - A collection of `Sweep` structs, one per elevation angle
-- Each `Sweep` contains moment data arrays: reflectivity, velocity, spectrum width,
-  and dual-pol moments (ZDR, CC, KDP) where present
-- All values in calibrated physical units (dBZ, m/s, dB, etc.)
+- Each `Sweep` contains its radials, and each radial its moment blocks: reflectivity,
+  velocity, spectrum width, and the dual-pol moments ZDR, CC (RHO), PHI and CFP where
+  present.
+  KDP is not decoded (it is a derived product, deferred with Q8)
+- Gates stay as their raw stored integers, with each block's `scale` and `offset`.
+  Physical units are computed on demand, `physical = (raw − offset) / scale`, which is
+  what lets the compute layer grid the raw values directly (ADR-0020)
 
 ### Error Handling
 The decoder returns typed errors for all failure modes: truncated files, corrupt
 headers, unsupported format versions, and decompression failures. The application
-handles these gracefully — a failed decode is logged and the previous scan remains
-displayed. The UI does not crash.
+handles these gracefully: a failed decode is logged, the chunk is skipped, and what is
+already displayed stays. The UI does not crash.
 
 ### Testing
 The decoder has a dedicated test suite spanning two sites (KDOX, KTLH), three scan
@@ -301,17 +316,15 @@ Remaining target coverage (FR-ND-8):
 
 ## Compute Layer
 
-**Implemented** (Stage 3) — `crates/radar-workstation/src/compute/`. A fourth pipeline
-stage, between assembly and the applier: `poller → assembly → compute → applier →
-AppState` (`pipeline::run_ingest_pipeline`). As each sweep closes
-(`AssemblyEvent::SweepClosed`), the compute task grids every in-scope product present on
-it (`compute::grid::grid_all_base_products`) on `tokio::task::spawn_blocking` — the
-runtime has two workers (S2-c), and awaiting the blocking job inline (rather than
-spawning and moving on) keeps at most one grid job running at a time, which is what
-keeps §3.6's "no rayon yet" decision honest. Gridded results are sent onward as
-`compute::StateUpdate` and are also what the compute task retains (as cheap `Arc`
-clones) for the accumulating volume's reflectivity, needed to derive Echo Tops/VIL when
-the volume closes `Complete`.
+`crates/radar-workstation/src/compute/`. The stage between assembly and the applier,
+called inline by the pipeline chain: `poller → assembly → compute → apply → AppState`,
+all on one thread (`pipeline/chain.rs`). As each sweep closes
+(`AssemblyEvent::SweepClosed`), `compute::handle_event` grids every in-scope product
+present on it (`compute::grid::grid_all_base_products`). Running inline keeps exactly one
+grid job running per chain, which keeps the "no rayon yet" decision honest (ADR-0005
+erratum). Gridded results are returned as `compute::StateUpdate`, and the chain retains
+them (as cheap `Arc` clones) for the accumulating volume's reflectivity, needed to derive
+Echo Tops/VIL when the volume closes `Complete`.
 
 ### Products Derived
 
@@ -350,18 +363,18 @@ RGBA wording was protecting.
 ### Retention
 
 Once a sweep is gridded, its raw radials are released — `RadarState` holds grids, not
-`Sweep`s (ADR-0018's erratum). The last `Arc<Sweep>` anywhere in the process drops when
-the grid job's `spawn_blocking` closure returns.
+`Sweep`s (ADR-0018's errata). The last `Arc<Sweep>` anywhere in the process is dropped
+right after gridding, in `compute::handle_event`.
 
 ---
 
 ## Shared Application State
 
-**Implemented** (Stage 2, S2-W1) — `crates/radar-workstation/src/state/`. Resolved as
+`crates/radar-workstation/src/state/`. Resolved as
 Q4; full rationale in [ADR-0018](../adr/0018-shared-application-state.md). Not the
 single outer `Arc<RwLock<AppState>>` this document previously described: `Arc<AppState>`
 holds an interior `RwLock<RadarState>` scoped to radar data only, plus the
-`watch::Receiver<IngestStatus>` `S3Poller::status()` already publishes and a bounded
+`rt::Reader<IngestStatus>` the poller publishes to and a bounded
 event log behind its own `Mutex`. View state — pan, zoom, active product/sweep, window
 geometry — is owned outright by the render loop and never enters `AppState` at all;
 nothing in the data pipeline can reach it even by mistake. `AppState::snapshot()` is the
@@ -406,24 +419,28 @@ render loop currently has selected" are view state (above), not part of `RadarSt
   blocks waiting for a long-running write, and a poisoned lock (a panic while holding
   it) is recovered rather than propagated, so a task restart (S2-W2's supervision)
   cannot leave every subsequent `snapshot()` panicking too.
+- Writers are the pipeline threads (`rw-live`, `rw-bf-chain`, `rw-obs`); the only reader
+  is the main thread.
 
 ---
 
 ## Data Flow on Site Change
 
-Site changes are the most disruptive event in the data flow. The sequence is:
+**Not built (Stage 7).** The site is fixed for the life of the process today (FR-SS-2,
+FR-SS-3 open). The seam a runtime site change would use already exists:
+`AppState::reset(site)` clears the history ring and bumps the revision, under one write
+lock. The intended sequence is:
 
 ```
-1. User selects new site
-2. Write to AppState: clear current scan, derived products, and site-specific data
-3. Cancel existing NEXRAD polling task
-4. Spawn new polling task for the new site
-5. Render loop detects cleared state, displays loading indicator
-6. First scan for new site arrives, decodes, computes, renders
+1. User selects a new site
+2. Shut down the live and backfill units (Pipeline::shutdown semantics)
+3. AppState::reset(new site)
+4. Spawn new units for the new site; reproject the overlay bundle off the render loop
+5. The render loop sees the empty ring and shows its loading indicator
+6. The first sweep for the new site arrives and renders
 ```
 
-This sequence is fast. The user should see the new site's most recent scan within
-a few seconds of selection on a normal network connection.
+The target is the new site's most recent sweep within 5 seconds (NFR-P).
 
 ---
 

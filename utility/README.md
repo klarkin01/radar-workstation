@@ -128,7 +128,7 @@ the repository on the developer's machine.
 ## nexrad-sites/
 
 Generates the bundled WSR-88D site table (`crates/radar-workstation/src/sites_generated.rs`,
-S2-W3, FR-MU-3/FR-SS-1) from a committed NOAA station export. A generated `const` Rust
+stage-2-make-the-application-exist.md S2-W3, FR-MU-3/FR-SS-1) from a committed NOAA station export. A generated `const` Rust
 table, not a bundled JSON file parsed at startup — see the dated erratum in
 [`docs/adr/0006-bundle-shapefiles.md`](../docs/adr/0006-bundle-shapefiles.md) and
 [`docs/adr/0018-shared-application-state.md`](../docs/adr/0018-shared-application-state.md).
@@ -160,7 +160,7 @@ silently misparsing a field.
 ## map-bake/
 
 Generates the map underlay bundle (`crates/radar-workstation/src/overlay/overlay.bin` and
-`bundle.manifest.txt`, S5-W1/W2, ADR-0025, ADR-0028, ADR-0029) from five shapefile sources.
+`bundle.manifest.txt`, stage-5-map-underlays.md S5-W1/W2, ADR-0025, ADR-0028, ADR-0029) from five shapefile sources.
 stdlib-only Python — no `shapefile`/`dbase`/`geo`/`lyon` dependency, following the same
 "own the boundary rather than install a parser to answer a question about not shipping
 one" reasoning `nexrad-sites/generate.py` and the fixture generators already follow.

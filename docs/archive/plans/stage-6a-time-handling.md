@@ -1,7 +1,6 @@
 # Plan — Time handling: staleness, history, and timeline controls
 
-**Status:** in progress. Parts A, B, C and D1 are done. D2–D4 are not started and are
-scheduled after the tokio removal (`design/tokio-removal-spike.md`, 2026-12-02)
+**Status:** Parts A, B, C and D1 implemented. D2–D4 not started.
 **Date:** 2026-09-04
 **Scope:** why displayed data is hours stale today, and the sequence of work
 needed to give the application a time axis — history retention, animation/loop,
@@ -115,7 +114,7 @@ retention.
 ### Part A — Stop displaying stale data
 
 **Done (2026-09-03).** Executed as
-`docs/plans/stage-6a-part-a-stale-data.md`, which is the record of what was
+`docs/archive/plans/stage-6a-part-a-stale-data.md`, which is the record of what was
 actually decided and built — read it, not the five sketches below, which are
 left as originally written. In one line: A1 became errata on ADR-0011/0014;
 A2/A3 are `ingest::volume_seq` (`VolumeSeq`, with no `Ord`, and
@@ -166,10 +165,10 @@ a comment.
 ### Part B — Retain history
 
 **Done (2026-09-04).** Executed as
-`docs/plans/stage-6a-part-b-retain-history.md`, which is the record of what
+`docs/archive/plans/stage-6a-part-b-retain-history.md`, which is the record of what
 was actually decided and built — read it, not the four sketches below, which
 are left as originally written per this document's own preamble. In one
-line: B1 became [ADR-0030](../adr/0030-volume-history-retention.md); B2's
+line: B1 became [ADR-0030](../../adr/0030-volume-history-retention.md); B2's
 "plausibly 20–35 MB" estimate was measured directly (below); B3 and B4 are
 `state::history::FrameRing` and `render::radar`'s `residency`/`plan_sync`
 respectively.
@@ -196,7 +195,7 @@ product is retained deep) or a byte-budget ring — pick after measuring, not no
 > **28–40 MB**, not 20–35 — the low end was about right, the high end was
 > low. A 20-frame loop is therefore ~560–800 MB, not "far past 200 MB" by a
 > vague margin but by a specific, now-recorded one
-> ([ADR-0030](../adr/0030-volume-history-retention.md)). The two outcomes this
+> ([ADR-0030](../../adr/0030-volume-history-retention.md)). The two outcomes this
 > paragraph guessed at were both considered and both rejected — see the ADR's
 > Alternatives — in favor of whole frames under a frame-count-and-byte-budget
 > pair.
@@ -219,10 +218,10 @@ zero uploads in steady state once the loop is resident.
 
 ### Part C — Timeline controls
 
-**Done (2026-11-22).** Executed as `docs/plans/stage-6a-part-c-timeline.md`, which is
+**Done (2026-11-22).** Executed as `docs/archive/plans/stage-6a-part-c-timeline.md`, which is
 the record of what was actually decided and built. Read it, not the sketches below, which
 are left as originally written per this document's own preamble. In one line: the
-semantics became [ADR-0031](../adr/0031-timeline-semantics.md) and FR-TL-1 to FR-TL-10.
+semantics became [ADR-0031](../../adr/0031-timeline-semantics.md) and FR-TL-1 to FR-TL-10.
 C1's `Pinned(VolumeId)` became `render::timeline::Mode::{Live, Paused, Playing}`, and the
 pure resolver is `timeline::resolve`. The tilt selection became a commanded cut angle
 (`compute::cut::CutKey`), not an elevation number. Residency follows the focus frame
@@ -367,5 +366,5 @@ to live. Small, but it is what makes D2/D3 usable, and it is the last piece of
   reasonably be deferred — but it should be deferred deliberately, in an ADR,
   the way tiles were.
   *Partly resolved (CK-21). D1 (backfill) is in v1.0 and implemented
-  (2026-11-25, [ADR-0033](../adr/0033-launch-backfill.md), FR-DA-11). D2–D4 are
+  (2026-11-25, [ADR-0033](../../adr/0033-launch-backfill.md), FR-DA-11). D2–D4 are
   still to be decided by an ADR.*

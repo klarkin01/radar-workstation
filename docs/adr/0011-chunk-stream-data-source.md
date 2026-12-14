@@ -107,7 +107,7 @@ the same input whether the source was a chunk or an assembled volume file.
 ## Erratum (added 2026-09-03, Stage 6a Part A)
 
 Two "Context" / "Consequences" claims about the chunk bucket were corrected by direct
-measurement (`docs/plans/stage-6a-time-handling.md` §1; `crates/radar-workstation/src/ingest/volume_seq.rs`).
+measurement (`docs/archive/plans/stage-6a-time-handling.md` §1; `crates/radar-workstation/src/ingest/volume_seq.rs`).
 The decision — target the chunk stream as the primary source — is unaffected.
 
 - **Retention is ~48 h, not 24 h.** `KDOX/749/` was still serving 2026-09-02T00:05Z
@@ -119,3 +119,26 @@ The decision — target the chunk stream as the primary source — is unaffected
   that picks the newest volume must be wrap-aware; a numeric `max()` anchors to a
   pre-wrap volume and cannot recover. The "switch data sources based on the retention
   window" consequence still stands — only the window's size was wrong.
+
+## Erratum (2026-12-13): key layout and buckets, recorded
+
+These facts were established by direct bucket inspection (key layout 2026-07-31; the
+sequence counter re-measured 2026-09-04) and kept only in working notes until now. They
+refine the erratum above and change no decision.
+
+- **Chunk key layout:** `SITE/<volume-sequence>/<YYYYMMDD-HHMMSS>-<n>-<kind>`, for example
+  `KDOX/166/20260728-095259-001-S`. `<volume-sequence>` identifies the volume scan,
+  increments once per volume, and is not a calendar path: it cannot be derived from
+  wall-clock time.
+- **The counter is unpadded**, so S3's lexical listing order does not follow numeric order
+  across it (`"78"` sorts after `"709"`). Code that finds new volumes lists the site prefix
+  with `delimiter=/` and parses the `CommonPrefixes` numerically (ADR-0014 erratum, item
+  9); a flat lexical `start-after` scan does not work. Measured 2026-09-04: 451
+  `CommonPrefixes` for `KDOX/`, in the runs `[(1, 199), (659, 659), (749, 999)]`, with both
+  sides of the ~2026-09-03T03:13Z roll listed at once.
+- **Within one volume's directory** the fixed-width `<timestamp>-<n>-<kind>` filenames do
+  sort chronologically, so `start-after` is correct there.
+- **The archive bucket** (`unidata-nexrad-level2`) uses a different, unrelated layout:
+  `YYYY/MM/DD/SITE/...`.
+- **The legacy `noaa-nexrad-level2` bucket** stopped receiving updates on 2025-09-01 and
+  is not used. Both Unidata buckets are public and need no credentials.

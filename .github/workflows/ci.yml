@@ -26,6 +26,14 @@ jobs:
       # Do not "optimize" this into actions-rs or a caching action without
       # revisiting that reasoning.
 
+      # Local working documents are never merged, and no tracked file may
+      # cite one (CONTRIBUTING.md, Documentation, rule 1). This catches the
+      # directory itself and today's working-document names; the rule covers
+      # the rest. This file holds the pattern, so it is excluded.
+      - name: no references to local working documents
+        run: |
+          ! git grep -n -I -E '(^|[^A-Za-z])design/|tokio-(removal-)?(spike|plan)|surface-obs\.md|placefiles\.md|first-render-latency|history-memory-budget|architecture-audit' -- . ':!.gitignore' ':!.github/workflows/ci.yml'
+
       - name: cargo build --release --workspace
         run: cargo build --locked --release --workspace
 

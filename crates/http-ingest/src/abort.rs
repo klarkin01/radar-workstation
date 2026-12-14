@@ -1,5 +1,5 @@
-//! Interrupting a request from another thread (R-3 of
-//! `design/tokio-removal-plan.md`, DEC-2). A blocking socket read cannot be
+//! Interrupting a request from another thread (ADR-0036
+//! §5). A blocking socket read cannot be
 //! cancelled, but it can be ended: shutting the socket down makes the read
 //! return at once. An [`AbortHandle`] holds a clone of the socket its client
 //! is using, and [`AbortHandle::abort`] shuts that socket down.

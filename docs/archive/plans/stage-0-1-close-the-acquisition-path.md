@@ -2,9 +2,9 @@
 
 **Status:** Implemented 2026-07-31 — see §8 Results
 **Drafted:** 2026-07-30
-**Implements:** `docs/project-inventory.md` §6, Stage 0 (item 1) and Stage 1 (items 2–5)
+**Implements:** `docs/archive/project-inventory.md` §6, Stage 0 (item 1) and Stage 1 (items 2–5)
 **Baseline commit:** `668b1ca` (working tree: `.gitignore` modified, `.github/` untracked,
-`docs/project-inventory.md` untracked)
+`docs/archive/project-inventory.md` untracked)
 **Toolchain:** rustc 1.95.0 / cargo 1.95.0, `x86_64-unknown-linux-gnu`
 
 This plan is written to be executed in a later session. It carries every decision already
@@ -54,7 +54,7 @@ existing to catch it.
 
 The `.gitignore` change and `.github/workflows/ci.yml` are both already written and both
 sitting uncommitted. `cargo deny` has already caught a live advisory pair (E-12 in
-`docs/plans/dependency-inventory-remediation.md`), so this gate is load-bearing, not
+`docs/archive/plans/dependency-inventory-remediation.md`), so this gate is load-bearing, not
 ceremonial.
 
 **Steps**
@@ -75,7 +75,7 @@ ceremonial.
    — `response.rs`'s `fuzz_corpus_never_panics` panics on an empty corpus directory, so an
    accidental ignore rule there turns into a CI failure with a confusing message.
 
-3. Commit `.gitignore` and `.github/workflows/ci.yml` together. `docs/project-inventory.md`
+3. Commit `.gitignore` and `.github/workflows/ci.yml` together. `docs/archive/project-inventory.md`
    may go in the same commit or its own; it is documentation and blocks nothing.
 
 4. Open the PR against `main` so the workflow's `pull_request` trigger proves itself before
@@ -116,7 +116,7 @@ be *correct* rather than merely *plausible*:
 - Whether the RVOL block is populated on every radial or only on the start-of-volume radial.
   `docs/architecture/nexrad-binary-format.md` §6.1 says code 3 is "the only radial that
   carries a populated RVOL block"; the code comment on `Radial::site_parameters`
-  ([radial.rs:46-48](../../crates/nexrad-decoder/src/types/radial.rs#L46-L48)) says the
+  ([radial.rs:46-48](../../../crates/nexrad-decoder/src/types/radial.rs#L46-L48)) says the
   opposite for observed KDOX data. ADR-0012's missing-`-S` fallback ("the VCP number and
   site calibration constants are present in every Message 31 radial's RVOL block") depends
   on the code comment being the true one. One of these two statements is wrong and needs to
@@ -263,7 +263,7 @@ Done second, for the reasons in §3's ordering note. Four independent sub-items.
 #### 4a. Corpus and mutator on stable `cargo test`
 
 Mirror the pattern `http-ingest` already established
-([response.rs:525-590](../../crates/http-ingest/src/response.rs#L525)): a committed corpus
+([response.rs:525-590](../../../crates/http-ingest/src/response.rs#L525)): a committed corpus
 directory, a `corpus_never_panics` test that runs every file through the parser, and a
 `mutated_inputs_never_panic` test using a seeded xorshift64 mutator so a failure is
 reproducible rather than a flake.
@@ -294,7 +294,7 @@ nothing to `Cargo.lock`'s production graph, and gives the mutator one place to i
 #### 4b. Decompression bomb bound in `chunk.rs`
 
 Found while reading for this plan; not in the inventory. `decompress_chunk` and
-`decompress_blocks` ([chunk.rs:107-166](../../crates/radar-workstation/src/chunk.rs#L107-L166))
+`decompress_blocks` ([chunk.rs:107-166](../../../crates/radar-workstation/src/chunk.rs#L107-L166))
 call `BzDecoder::read_to_end` with **no bound on the decompressed size**. bzip2's worst-case
 expansion ratio is several thousand to one, and the input is attacker-influenceable network
 data on a path whose governing principle is that the application must not fall over during an
@@ -336,7 +336,7 @@ against ICD 2620002 during S1-W2's inspection work and correct §6.1's table in 
 Four new fixture sets. Note the sourcing constraint: the chunk bucket retains only 24 hours,
 so anything historical must come from the **archive** bucket
 (`unidata-nexrad-level2`, `YYYY/MM/DD/SITE/…` layout) — already on `http-ingest`'s allowlist
-([host.rs:3-6](../../crates/http-ingest/src/host.rs#L3-L6)) and already fetchable with
+([host.rs:3-6](../../../crates/http-ingest/src/host.rs#L3-L6)) and already fetchable with
 `utility/nexrad-sample`. Archive files are whole volumes with a volume header and internally
 BZ2-compressed Message 32 sub-blocks, a different envelope from the chunk path; extracting
 Message 31 records from them is a `utility/nexrad-inspect` job, not a production-code job.
@@ -440,7 +440,7 @@ gap stays visible rather than looking like an oversight.
 ### S1-W3 — Poller robustness
 
 **Requirements:** FR-DA-5, plus the known stall documented at
-[s3_poll.rs:143-150](../../crates/radar-workstation/src/ingest/s3_poll.rs#L143-L150) and in
+[s3_poll.rs:143-150](../../../crates/radar-workstation/src/ingest/s3_poll.rs#L143-L150) and in
 `data-flow.md`.
 
 #### 3a. Skipped volume-sequence recovery
@@ -485,7 +485,7 @@ target past the newest real volume and asserts recovery within the threshold.
 #### 3b. FR-DA-5 — graceful failure and an observable status
 
 The poller currently swallows every error into `eprintln!`
-([s3_poll.rs:85-88](../../crates/radar-workstation/src/ingest/s3_poll.rs#L85-L88)). FR-DA-5
+([s3_poll.rs:85-88](../../../crates/radar-workstation/src/ingest/s3_poll.rs#L85-L88)). FR-DA-5
 requires the last successful scan to remain displayed, the error to be indicated, and the
 **age of the displayed data** to be shown. Nothing above the poller can currently observe any
 of that.
@@ -513,7 +513,7 @@ forces that decision to be re-made by parsing text.
 
 Also in scope: classify `PollError` into transient (retry, keep polling) versus persistent
 (surface prominently). `http-ingest` already does one idempotent retry at the connection layer
-([lib.rs:70-88](../../crates/http-ingest/src/lib.rs#L70-L88)); the poller's job is the layer
+([lib.rs:70-88](../../../crates/http-ingest/src/lib.rs#L70-L88)); the poller's job is the layer
 above — repeated failures over time, not a single dropped connection. Do not add a second
 retry loop that duplicates the client's.
 
@@ -618,7 +618,7 @@ All of Stage 0 and Stage 1 (S1-W1 through S1-W4) were implemented and are green 
 `cargo build --release --workspace`, `cargo test --release --workspace`,
 `cargo clippy --workspace --all-targets -- -D warnings`, `cargo deny check`, and
 `cargo audit`. Measured numbers below, not impressions — same convention as
-`docs/plans/dependency-inventory-remediation.md` §9.
+`docs/archive/plans/dependency-inventory-remediation.md` §9.
 
 - **Wall-clock time from poller start to first `SweepClosed`:** measured twice against
   live KDOX (VCP 35): **1.535 s** and **1.367 s**. Both far under FR-DA-3's 30–60 s

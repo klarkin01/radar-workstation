@@ -1,5 +1,5 @@
-//! Surface observations from METAR (Stage 6 as revised by
-//! `design/surface-obs.md`, ADR-0035). Library-side so the decoder, the
+//! Surface observations from METAR (Stage 6 as revised,
+//! ADR-0035). Library-side so the decoder, the
 //! station table and the store are tested without the render crate (the
 //! `time.rs` precedent); `render::obs` draws them.
 //!
@@ -65,19 +65,19 @@ impl std::fmt::Debug for StationId {
     }
 }
 
-/// One row of the merged station table (D-5).
+/// One row of the merged station table (ADR-0035 §4).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Station {
     pub id: StationId,
     pub lat: f64,
     pub lon: f64,
-    /// 0–9, lower is more important: the declutter priority (D-10).
+    /// 0–9, lower is more important: the declutter priority (ADR-0035 §7).
     pub rank: u8,
     pub name: Arc<str>,
 }
 
 /// A station placed in the active site's azimuthal equidistant frame, once
-/// per site load, off the render loop (D-8, D-9).
+/// per site load, off the render loop (ADR-0035 §6, §7).
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlacedStation {
     pub id: StationId,
@@ -88,14 +88,14 @@ pub struct PlacedStation {
     /// Distance from the site, metres.
     pub range_m: f32,
     /// Direction of true north *at the station*, clockwise from world +y
-    /// (screen-up), in radians. Wind direction is relative to it (D-9).
+    /// (screen-up), in radians. Wind direction is relative to it (ADR-0035 §7).
     pub north_rad: f32,
 }
 
 /// The radar's own maximum range: stations further out are not requested
-/// (D-6). A constant, not a key (Restraint).
+/// (ADR-0035 §5). A constant, not a key (Restraint).
 pub const RANGE_M: f64 = 460_000.0;
-/// Most stations kept in range; the furthest are dropped past it (D-14).
+/// Most stations kept in range; the furthest are dropped past it (ADR-0035 §8).
 pub const MAX_STATIONS_IN_RANGE: usize = 2_000;
 
 /// Metres per degree of latitude on the projection's sphere — for the

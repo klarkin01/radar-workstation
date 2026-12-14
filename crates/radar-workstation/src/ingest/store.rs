@@ -1,4 +1,4 @@
-//! Where chunks come from (M-6 of the runtime-removal plan in `design/`). The live
+//! Where chunks come from (ADR-0036 §10). The live
 //! poller and launch backfill are generic over [`ChunkStore`], so their
 //! drivers run offline against `fake_store::FakeBucket` in tests and against
 //! `http_ingest::S3Client` in production — the same seam as

@@ -11,7 +11,7 @@ derived product textures, active site configuration, loaded placefile data, tile
 index, user settings (active product, color table, zoom, pan position), and application
 status.
 
-Q4 asked for the exact structure and lock granularity. Stage 2 (`docs/plans/
+Q4 asked for the exact structure and lock granularity. Stage 2 (`docs/archive/plans/
 stage-2-make-the-application-exist.md`, S2-W1) is the first point at which that
 structure has a real consumer — the volume assembly state machine (ADR-0012) now
 produces `AssemblyEvent`s that need somewhere to land — and the first point at which
@@ -202,3 +202,22 @@ fold over that ring (`state::history::live_sweeps`/`live_derived`), not a mutati
 `Arc` refcount bumps, now one per retained frame rather than one per sweep — and
 `RadarState`'s `RwLock` and poison-recovery are untouched. See ADR-0030 for the full
 decision, its Alternatives, and the measured frame sizes that drove it.
+
+## Erratum (added by ADR-0036, 2026-12-05)
+
+tokio is gone ([ADR-0036](0036-std-threads-no-async-runtime.md)). Three statements above
+change wording, and none changes the lock design:
+
+- The Stage 3 erratum's "`compute::compute_loop`'s `spawn_blocking` closure" is now **the
+  gridding call on the live thread** (`compute::handle_event`, called by the pipeline
+  chain). The last `Arc<Sweep>` is dropped explicitly right after gridding, at the same
+  point the closure used to release it.
+- Ingest health is read through an `rt::Reader<IngestStatus>`, the one watch primitive of
+  ADR-0036 §6, not a `tokio::sync::watch::Receiver`. The read is a mutex lock and a clone
+  of a small struct, never held across a frame.
+- §3.5's bounded-channel backpressure now applies to launch backfill's one channel. The
+  live unit has no channel: the poller calls the chain directly, so it cannot poll again
+  until the chain has caught up, which is the same property by construction.
+
+The lock scope is unchanged: write locks are held only to apply one event, and poisoned
+locks are recovered.

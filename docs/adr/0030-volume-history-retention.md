@@ -4,10 +4,11 @@
 Accepted (2026-09-04)
 
 Resolves [Q25](../open-questions.md). Stage 6a Part B
-(`docs/plans/stage-6a-part-b-retain-history.md`), executing Part B (B1-B4) of
-`docs/plans/stage-6a-time-handling.md`. Supersedes ADR-0018's retention
+(`docs/archive/plans/stage-6a-part-b-retain-history.md`), executing Part B (B1-B4) of
+`docs/archive/plans/stage-6a-time-handling.md`. Supersedes ADR-0018's retention
 paragraph (dated erratum added there in this change) and amends
-`REQUIREMENTS.md` §4.1's memory target and §6's scope boundary.
+`REQUIREMENTS.md` §4.1's memory target and §6's scope boundary. §5's default
+budget is amended by [ADR-0037](0037-per-instance-memory-budget.md).
 
 ## Context
 
@@ -147,7 +148,7 @@ Stage 5 footprint, and it still scales linearly, as NFR-P-1 requires.
 
 **Chosen defaults:** `history.frames = 12`, `history.budget_mb = 320`. At the
 measured worst case (KDOX VCP 35, ~40 MB/frame) this buys ~8 frames — a
-~56-minute loop at a ~20 s volume cadence — before the byte budget binds
+~56-minute loop at a ~20 s volume cadence <!-- corrected 2026-12-13: about 7 minutes per volume; see Erratum --> — before the byte budget binds
 ahead of the frame count; at the two precipitation-mode volumes measured
 (~28-31 MB/frame) it buys the full 12. A four-instance deployment is then
 roughly `4 × (200 + 320)` MB ≈ 2.1 GB. `history.budget_mb = 96` restores a
@@ -292,3 +293,16 @@ put it.
   prerequisite Part C needs.
 - **No new dependencies.** A `VecDeque` of `Arc<Frame>` and two pure folds
   (`live_sweeps`, `live_derived`).
+
+## Erratum (2026-12-13)
+
+- **Volume cadence.** §5 says "a ~56-minute loop at a ~20 s volume cadence". A volume
+  takes about **7 minutes** in VCP 35 (`vcp.rs`), and 8 frames × 7 minutes is the
+  ~56 minutes stated. About 20 s is the interval between closed *sweeps*, which §2 uses
+  correctly.
+- **The default budget did not buy 12 frames.** §5's "at the two precipitation-mode
+  volumes measured (~28-31 MB/frame) it buys the full 12" was off by a few MiB:
+  12 × 28.17 MB is 322 MiB, over the 320 MiB budget. On every VCP measured, the ring held
+  8–11 frames at the defaults. [ADR-0037](0037-per-instance-memory-budget.md) corrects the
+  arithmetic and raises the default budget to 512 MiB. The mechanism in this ADR (two
+  bounds, whichever binds first) is unchanged.

@@ -18,7 +18,7 @@
 //! a whole volume's gridded output is ~28-40 MB depending on site/VCP — see
 //! [`DEFAULT_HISTORY_BUDGET_BYTES`]'s doc comment for the exact numbers this
 //! sizes against. That is the reason retention is bounded by *both* a frame
-//! count and a byte budget, not just a count (§3.3): volume size varies with
+//! count and a byte budget, not just a count (stage-6a-part-b-retain-history.md §3.3): volume size varies with
 //! VCP and site, and a count alone is an unbounded memory commitment driven
 //! by incoming data.
 
@@ -115,7 +115,7 @@ impl Frame {
         self.bytes = self.bytes + new_bytes - old_bytes;
     }
 
-    /// This frame's own grid for `product` at `cut` (ADR-0031 D-3): the
+    /// This frame's own grid for `product` at `cut` (ADR-0031 §3): the
     /// derived grid for Echo Tops/VIL (which have no tilt, so `cut` is
     /// ignored), else [`cut::best_at_cut`] over this volume's own sweeps.
     /// `None` when this volume did not scan it — never a substitute.
@@ -146,18 +146,19 @@ pub struct RetentionPolicy {
     pub budget_bytes: usize,
 }
 
-/// ADR-0030 §3.5's proposed default: a ~56-minute loop at the measured
-/// VCP-35 frame size (~40 MB), landing a ~470 MB instance. Confirm this
-/// trade before shipping it — `history.budget_mb = 96` restores a ~300 MB
-/// instance with a ~2-frame loop, and `0` restores the Stage 5 footprint
-/// exactly ([`RetentionPolicy::DISABLED`]).
+/// The default loop length (ADR-0030, ADR-0037 §2): about 50–84 minutes,
+/// depending on VCP. With [`DEFAULT_HISTORY_BUDGET_BYTES`] this count, not
+/// the byte budget, is what binds on every measured VCP.
+/// `history.budget_mb = 96` gives a ~300 MB instance with a ~2-frame loop,
+/// and `0` restores the Stage 5 footprint exactly
+/// ([`RetentionPolicy::DISABLED`]).
 pub const DEFAULT_HISTORY_FRAMES: usize = 12;
-/// 320 MB. Measured frame sizes (`utility/radar-viz --path budget`,
-/// 2026-09-04): KDOX VCP 35 ~39.8 MB, KFWS VCP 12 ~28.2 MB, KHGX VCP 212
-/// ~30.8 MB — so 320 MB buys roughly 8 frames of the largest measured
-/// pattern before the byte budget, not the frame count, becomes the
-/// binding constraint (ADR-0030 §1, §3.5).
-pub const DEFAULT_HISTORY_BUDGET_BYTES: usize = 320 * 1024 * 1024;
+/// 512 MiB (ADR-0037 §2). Measured frame sizes (`utility/radar-viz --path
+/// budget`, 2026-09-04): KDOX VCP 35 ~39.8 MB, KFWS VCP 12 ~28.2 MB, KHGX
+/// VCP 212 ~30.8 MB. 512 / 12 = 42.7 MiB per frame, about 25 % above the
+/// largest measured, so [`DEFAULT_HISTORY_FRAMES`] binds first. The earlier
+/// 320 MiB default held only 8–11 frames on the same patterns.
+pub const DEFAULT_HISTORY_BUDGET_BYTES: usize = 512 * 1024 * 1024;
 
 impl RetentionPolicy {
     /// The Stage 5 footprint: one frame, no byte headroom for a second. A
@@ -433,7 +434,7 @@ where
 }
 
 /// The live view's grid for `product` at `cut`, with the volume it came from
-/// (ADR-0031 D-3/D-4): [`cut::best_at_cut`] over the live fold `sweeps` for
+/// (ADR-0031 §3 / §4): [`cut::best_at_cut`] over the live fold `sweeps` for
 /// a base product, or the [`live_derived_source`] frame's grid for a
 /// derived one. The same rule as [`Frame::grid_at_cut`], over the fold.
 pub fn live_grid_at_cut<'a>(

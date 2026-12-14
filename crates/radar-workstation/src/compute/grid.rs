@@ -1,11 +1,11 @@
 //! Gridding: turns one closed `Sweep` into a dense polar `SweepGrid` per
-//! product (S3-W1). No interpolation, no gap filling, no nearest-radial
+//! product (stage-3-compute-layer.md S3-W1). No interpolation, no gap filling, no nearest-radial
 //! search — a polar grid has a slot for every radial the antenna produced,
 //! so scattering each radial's gates into its own row is exact. The
 //! render-time interpolation question (what a shader does between rows) is
 //! Stage 4's, not this module's.
 //!
-//! **AZ convention (§4.1, measured 2026-08-05):** `Radial::azimuth_deg` is
+//! **AZ convention (stage-3-compute-layer.md §4.1, measured 2026-08-05):** `Radial::azimuth_deg` is
 //! the radial's bin **centre**, not its leading edge. Measured directly
 //! against a full real KDOX VCP 35 volume
 //! (`downloads/KDOX_20260629_1811/`, not committed — see
@@ -55,7 +55,7 @@ pub struct SweepGrid {
     pub elevation_number: u8,
     /// Measured angle: the input to every beam-geometry calculation.
     pub elevation_deg: f32,
-    /// Commanded cut angle (`assembly::cut_angle`, ADR-0031 D-2): the tilt
+    /// Commanded cut angle (`assembly::cut_angle`, ADR-0031 §2): the tilt
     /// *identity* `compute::cut` selects by. Never used for geometry. `0.0`
     /// on a volume-derived grid, like `elevation_deg`.
     pub cut_deg: f32,
@@ -64,7 +64,7 @@ pub struct SweepGrid {
     pub nyquist_velocity_mps: Option<f32>,
 
     // --- values ---
-    /// Effective scale/offset *after* any requantisation (§4.4) — the
+    /// Effective scale/offset *after* any requantisation (stage-3-compute-layer.md §4.4) — the
     /// physical-value formula above always holds against these, whatever
     /// the source moment's own ICD scale/offset was.
     pub scale: f32,
@@ -97,7 +97,7 @@ impl SweepGrid {
     }
 }
 
-/// ZDR's display range (§4.4): 16 dB over 253 usable levels (cells 2..=255)
+/// ZDR's display range (stage-3-compute-layer.md §4.4): 16 dB over 253 usable levels (cells 2..=255)
 /// is 0.063 dB/step, against 0.031 dB native resolution — below what any
 /// display or operator resolves. An 8-bit ZDR grid at the native ICD
 /// scale/offset (32.0 / 418.0) would put every value below -5 dB, which is

@@ -88,7 +88,7 @@ impl S3Client {
     }
 }
 
-/// The surface-observation client (ADR-0035, design/surface-obs.md D-2).
+/// The surface-observation client (ADR-0035 §1).
 /// No constructor argument names a host: it can only ever reach
 /// [`AWC_HOST`], and the only request it can make is one METAR query.
 pub struct AwcClient {
@@ -130,7 +130,7 @@ impl Default for AwcClient {
 #[cfg(test)]
 mod tests {
     //! The METAR request through the shared `Session` against the loopback
-    //! server (H-1…H-9): `AwcClient::metar` is `metar_query` + `send`, so this
+    //! server: `AwcClient::metar` is `metar_query` + `send`, so this
     //! is the same code path with a plaintext dialler.
     use std::time::Duration;
 
@@ -250,7 +250,7 @@ mod tests {
         assert!(matches!(fetch(&mut s), Err(Error::Protocol(_))));
     }
 
-    // --- aborting (R-3) ---
+    // --- aborting (ADR-0036 §5) ---
 
     const ABORT_WITHIN: Duration = Duration::from_millis(200);
 
